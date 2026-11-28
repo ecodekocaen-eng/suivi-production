@@ -32,6 +32,7 @@ import agentRoutes from './routes/agent.routes.js';
 import expeditionsRoutes from './routes/expeditions.routes.js';
 import chronopostRoutes from './routes/chronopost.routes.js';
 import printJobsRoutes from './routes/printJobs.routes.js';
+import pennylaneRoutes from './routes/pennylane.routes.js';
 
 export function createApp() {
   const app = express();
@@ -67,6 +68,7 @@ export function createApp() {
   app.use('/api/produits', produitsRoutes);
   app.use('/api/reglages', reglagesRoutes);
   app.use('/api/facturation', facturationRoutes);
+  app.use('/api/pennylane', pennylaneRoutes);
   app.use('/api/cron', cronRoutes);
   // Sous-routes fichiers (déclarées avant pour le préfixe plus spécifique).
   app.use('/api/commandes/:id/fichiers', fichiersRoutes);
