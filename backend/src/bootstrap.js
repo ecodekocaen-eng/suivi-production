@@ -59,6 +59,7 @@ export async function ensureSchema() {
       CONSTRAINT "ArObjetrama_pkey" PRIMARY KEY ("id")
     )`);
     await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "ArObjetrama_numero_key" ON "ArObjetrama"("numero")');
+    await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "pieces" TEXT');
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "Modele" (
       "id" SERIAL NOT NULL,
       "reference" TEXT NOT NULL,

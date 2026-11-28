@@ -6,6 +6,7 @@
 //  - /api/objetrama (ADMIN) : liste, aperçu de l'AR, création à la main.
 // ─────────────────────────────────────────────────────────────
 import { prisma } from '../prisma.js';
+import { saveBuffer, readStream } from '../storage.js';
 import { pennylaneConfigure } from '../services/pennylane/client.js';
 import { construireAR, creerAR } from '../services/pennylane/arObjetrama.js';
 
@@ -42,10 +43,12 @@ export async function recevoir(req, res) {
   res.json({ commande: { numero: rec.numero, statut: rec.statut, arNumero: rec.arNumero, arUrl: rec.arUrl, message: rec.message }, arAuto: arAuto() });
 }
 
+const lirePieces = (r) => { try { return JSON.parse(r.pieces || '[]'); } catch { return []; } };
+
 const vue = (r) => {
   let d = {};
   try { d = JSON.parse(r.donnees || '{}'); } catch { /* données illisibles */ }
-  return { ...r, donnees: undefined, lignes: d.lignes || [], livraison: d.livraison, bat: d.bat, alertes: d.alertes || [], position: d.position, dossier: d.dossier };
+  return { ...r, donnees: undefined, pieces: lirePieces(r).map(({ type, nom, taille, contentType }, i) => ({ i, type, nom, taille, contentType })), lignes: d.lignes || [], livraison: d.livraison, bat: d.bat, alertes: d.alertes || [], position: d.position, dossier: d.dossier };
 };
 
 export async function lister(req, res) {
@@ -66,4 +69,38 @@ export async function creer(req, res) {
   if (rec.statut === 'AR_CREE' || rec.statut === 'AR_EXISTANT') return res.status(409).json({ error: `AR déjà présent (${rec.arNumero}).` });
   if (!pennylaneConfigure()) return res.status(503).json({ error: 'Pennylane non configuré.' });
   res.json({ commande: vue(await tenterAR(rec)) });
+}
+
+// ── Pièces de la commande (BAT OBJETRAMA, BAT 3D, fichier d'impression) ─────
+const TYPES_PIECE = ['bat', 'bat3d', 'impression'];
+const MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+
+// Envoi d'une pièce par le Mac : corps brut (≤ 4 Mo), ?type=bat|bat3d|impression&nom=…
+// Une pièce de même nom remplace la précédente.
+export async function recevoirPiece(req, res) {
+  const rec = await prisma.arObjetrama.findUnique({ where: { numero: String(req.params.numero) } });
+  if (!rec) return res.status(404).json({ error: 'Commande inconnue : envoyez la commande avant ses pièces.' });
+  const type = String(req.query.type || '');
+  const nom = String(req.query.nom || '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
+  const ext = (nom.split('.').pop() || '').toLowerCase();
+  if (!TYPES_PIECE.includes(type) || !MIME[ext]) return res.status(400).json({ error: 'type ou nom de fichier invalide.' });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'fichier vide.' });
+  const { key } = await saveBuffer(req.body, { subdir: `objetrama/${rec.numero}`, filename: nom, contentType: MIME[ext] });
+  const pieces = lirePieces(rec).filter((p) => p.nom !== nom);
+  pieces.push({ type, nom, key, taille: req.body.length, contentType: MIME[ext] });
+  await prisma.arObjetrama.update({ where: { id: rec.id }, data: { pieces: JSON.stringify(pieces) } });
+  res.json({ ok: true, pieces: pieces.length });
+}
+
+// Affichage d'une pièce dans le navigateur (ADMIN).
+export async function voirPiece(req, res) {
+  const rec = await prisma.arObjetrama.findUnique({ where: { id: Number(req.params.id) } });
+  const p = rec && lirePieces(rec)[Number(req.params.i)];
+  if (!p) return res.status(404).json({ error: 'Fichier introuvable.' });
+  const flux = await readStream({ key: p.key });
+  res.setHeader('Content-Type', p.contentType);
+  res.setHeader('Content-Disposition', `inline; filename="${p.nom}"`);
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  flux.on('error', () => res.destroy());
+  flux.pipe(res);
 }

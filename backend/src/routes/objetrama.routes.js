@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 //  OBJETRAMA : réception depuis l'outil du Mac (jeton dédié) + écran ADMIN.
 // ─────────────────────────────────────────────────────────────
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { requireAdmin } from '../middleware/role.middleware.js';
 import { requireAgentObjetrama } from '../middleware/agent.middleware.js';
@@ -11,10 +11,12 @@ import * as c from '../controllers/objetrama.controller.js';
 export const agentObjetramaRoutes = Router();
 agentObjetramaRoutes.use(requireAgentObjetrama);
 agentObjetramaRoutes.post('/commandes', asyncHandler(c.recevoir));
+agentObjetramaRoutes.post('/commandes/:numero/pieces', express.raw({ type: () => true, limit: '4400kb' }), asyncHandler(c.recevoirPiece));
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
 router.get('/', asyncHandler(c.lister));
 router.get('/:id/apercu', asyncHandler(c.apercu));
 router.post('/:id/ar', asyncHandler(c.creer));
+router.get('/:id/pieces/:i', asyncHandler(c.voirPiece));
 export default router;

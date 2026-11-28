@@ -5,12 +5,36 @@
 //  vérifie, on prévisualise et on relance si besoin.
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox } from 'lucide-react';
+import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck } from 'lucide-react';
 import { api } from '../api.js';
 import { fmtDateTime, fmtEuro, fmtNumber } from '../format.js';
 import { PageHeader, EmptyState, SearchInput, Loading, usePageTitle } from '../ui/bits.jsx';
 import { useConfirm, useToast } from '../ui/feedback.jsx';
 import Modal from '../ui/Modal.jsx';
+
+const PIECES = {
+  bat: { label: 'BAT', icon: FileCheck, titre: 'BAT OBJETRAMA' },
+  bat3d: { label: '3D', icon: Box, titre: 'BAT 3D (rendu du mug)' },
+  impression: { label: 'Impression', icon: Scissors, titre: 'Fichier d’impression dans le gabarit (traits de coupe)' },
+};
+
+function Pieces({ commande }) {
+  const liste = commande.pieces || [];
+  if (!liste.length) return <span className="muted">—</span>;
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+      {liste.map((p) => {
+        const t = PIECES[p.type] || { label: p.type, icon: FileText, titre: p.nom };
+        const Icone = t.icon;
+        return (
+          <a key={p.i} className="btn btn-secondary btn-sm" href={`/api/objetrama/${commande.id}/pieces/${p.i}`} target="_blank" rel="noreferrer" title={`${t.titre} · ${p.nom}`}>
+            <Icone />{t.label}
+          </a>
+        );
+      })}
+    </div>
+  );
+}
 
 const STATUTS = {
   RECU: { label: 'AR à créer', cls: 'badge-warning' },
@@ -114,7 +138,7 @@ export default function Objetrama() {
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>Commande</th><th>Client final</th><th className="num">Mugs</th><th>AR Pennylane</th><th className="num">Montant HT</th><th>Reçue</th><th aria-label="Actions" /></tr>
+                <tr><th>Commande</th><th>Client final</th><th>Fichiers</th><th className="num">Mugs</th><th>AR Pennylane</th><th className="num">Montant HT</th><th>Reçue</th><th aria-label="Actions" /></tr>
               </thead>
               <tbody>
                 {visibles.map((c) => {
@@ -126,6 +150,7 @@ export default function Objetrama() {
                         <div className="strong">{c.clientFinal}</div>
                         {(c.alertes?.length > 0 || c.message) && <div className="muted" style={{ fontSize: '.8rem' }}>{[...(c.alertes || []), c.message].filter(Boolean).join(' · ')}</div>}
                       </td>
+                      <td><Pieces commande={c} /></td>
                       <td className="num tnum">{fmtNumber(c.quantite)}</td>
                       <td>
                         <span className={`badge ${s.cls}`}>{s.label}</span>{' '}
