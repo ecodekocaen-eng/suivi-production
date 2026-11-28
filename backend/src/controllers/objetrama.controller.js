@@ -37,7 +37,8 @@ export async function recevoir(req, res) {
     donnees: JSON.stringify({ lignes, livraison: b.livraison || null, bat: b.bat || null, alertes: b.alertes || [], position: b.position || null, fichiers: b.fichiers || [], dossier: b.dossier || null }).slice(0, 100000),
   };
   let rec = await prisma.arObjetrama.upsert({ where: { numero }, create: { numero, ...data }, update: data });
-  if (arAuto() && (rec.statut === 'RECU' || rec.statut === 'ERREUR')) rec = await tenterAR(rec);
+  // sansAR : commande préparée avant la liaison (AR sans doute déjà fait à la main) → jamais d'AR automatique.
+  if (arAuto() && !b.sansAR && (rec.statut === 'RECU' || rec.statut === 'ERREUR')) rec = await tenterAR(rec);
   res.json({ commande: { numero: rec.numero, statut: rec.statut, arNumero: rec.arNumero, arUrl: rec.arUrl, message: rec.message }, arAuto: arAuto() });
 }
 
