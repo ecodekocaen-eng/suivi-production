@@ -22,7 +22,7 @@ function Pieces({ commande }) {
   const liste = commande.pieces || [];
   if (!liste.length) return <span className="muted">—</span>;
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+    <div style={{ display: 'flex', flexWrap: 'nowrap', gap: 4 }}>
       {liste.map((p) => {
         const t = PIECES[p.type] || { label: p.type, icon: FileText, titre: p.nom };
         const Icone = t.icon;
