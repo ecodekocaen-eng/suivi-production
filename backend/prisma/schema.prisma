@@ -322,3 +322,23 @@ model Livraison {
   source       String? // PDF d'où viennent les adresses
   updatedAt    DateTime @updatedAt
 }
+
+// Commandes OBJETRAMA (POP FRANCE) reçues de l'outil MY SUBLI du Mac, et leur AR de commande
+// (devis) Pennylane. ⚠️ Table créée au démarrage en production (bootstrap.js › ensureSchema).
+model ArObjetrama {
+  id          Int      @id @default(autoincrement())
+  numero      String   @unique // n° de commande OBJETRAMA (ex. 689905)
+  refObj      String? // référence du bon de commande (ex. OBJ879298)
+  sujet       String? // objet du mail (repris en texte libre sur l'AR)
+  clientFinal String?
+  quantite    Int      @default(0) // mugs
+  donnees     String? // JSON envoyé par l'outil du Mac (lignes, livraison, BAT, alertes)
+  statut      String   @default("RECU") // RECU | AR_CREE | AR_EXISTANT | ERREUR
+  arId        String?
+  arNumero    String?
+  arUrl       String?
+  arMontantHt Float?
+  message     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

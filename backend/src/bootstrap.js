@@ -39,6 +39,26 @@ let schemaOk = false;
 export async function ensureSchema() {
   if (schemaOk || !/^postgres/i.test(process.env.DATABASE_URL || '')) return;
   try {
+    // Commandes OBJETRAMA reçues du Mac + AR Pennylane.
+    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "ArObjetrama" (
+      "id" SERIAL NOT NULL,
+      "numero" TEXT NOT NULL,
+      "refObj" TEXT,
+      "sujet" TEXT,
+      "clientFinal" TEXT,
+      "quantite" INTEGER NOT NULL DEFAULT 0,
+      "donnees" TEXT,
+      "statut" TEXT NOT NULL DEFAULT 'RECU',
+      "arId" TEXT,
+      "arNumero" TEXT,
+      "arUrl" TEXT,
+      "arMontantHt" DOUBLE PRECISION,
+      "message" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL,
+      CONSTRAINT "ArObjetrama_pkey" PRIMARY KEY ("id")
+    )`);
+    await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "ArObjetrama_numero_key" ON "ArObjetrama"("numero")');
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "Modele" (
       "id" SERIAL NOT NULL,
       "reference" TEXT NOT NULL,
@@ -160,11 +180,11 @@ export async function ensureSchema() {
       "updatedAt" TIMESTAMP(3) NOT NULL,
       CONSTRAINT "Livraison_pkey" PRIMARY KEY ("commandeId")
     )`);
-    await prisma.$executeRawUnsafe(`DO $ BEGIN
+    await prisma.$executeRawUnsafe(`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Livraison_commandeId_fkey') THEN
         ALTER TABLE "Livraison" ADD CONSTRAINT "Livraison_commandeId_fkey" FOREIGN KEY ("commandeId") REFERENCES "Commande"("id") ON DELETE CASCADE ON UPDATE CASCADE;
       END IF;
-    END $`);
+    END $$`);
     schemaOk = true;
   } catch (err) {
     console.error('Création des tables manquantes :', err.message);

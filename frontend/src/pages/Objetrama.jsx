@@ -1,0 +1,157 @@
+// ─────────────────────────────────────────────────────────────
+//  OBJETRAMA (ADMIN) : commandes reçues de l'outil MY SUBLI du Mac et leur
+//  AR de commande Pennylane (devis POP FRANCE, modèle MY SUBLI).
+//  En production, l'AR est créé automatiquement à la réception ; ici on
+//  vérifie, on prévisualise et on relance si besoin.
+// ─────────────────────────────────────────────────────────────
+import { useEffect, useMemo, useState } from 'react';
+import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox } from 'lucide-react';
+import { api } from '../api.js';
+import { fmtDateTime, fmtEuro, fmtNumber } from '../format.js';
+import { PageHeader, EmptyState, SearchInput, Loading, usePageTitle } from '../ui/bits.jsx';
+import { useConfirm, useToast } from '../ui/feedback.jsx';
+import Modal from '../ui/Modal.jsx';
+
+const STATUTS = {
+  RECU: { label: 'AR à créer', cls: 'badge-warning' },
+  AR_CREE: { label: 'AR créé', cls: 'badge-success' },
+  AR_EXISTANT: { label: 'AR déjà fait', cls: 'badge-info' },
+  ERREUR: { label: 'Erreur', cls: 'badge-danger' },
+};
+
+function Apercu({ commande, onClose }) {
+  const [ar, setAr] = useState(null);
+  const [erreur, setErreur] = useState('');
+  useEffect(() => {
+    api.get(`/objetrama/${commande.id}/apercu`).then(setAr).catch((e) => setErreur(e.message));
+  }, [commande.id]);
+  return (
+    <Modal title={`AR de la commande ${commande.numero}`} description={commande.clientFinal} icon={<FileText />} size="lg" onClose={onClose}
+           footer={<button type="button" className="btn btn-secondary" onClick={onClose}>Fermer</button>}>
+      {erreur && <p className="muted">{erreur}</p>}
+      {!ar && !erreur && <Loading />}
+      {ar && (
+        <>
+          <p className="muted">Texte libre : <strong>{commande.sujet || `Cde_${commande.refObj}_${commande.numero}.xls ${commande.clientFinal || ''}`}</strong> · validité jusqu’au {ar.corps.deadline}</p>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Ligne</th><th className="num">Qté</th><th className="num">PU HT</th><th className="num">Total HT</th></tr></thead>
+              <tbody>
+                {ar.corps.invoice_lines.map((l, i) => (
+                  <tr key={i}>
+                    <td>
+                      <div className="strong">{l.label || ({ 10581309: 'Mug', 11583763: 'Personnalisation nominative', 10582075: 'Frais de port 1 point FRANCE' }[l.product_id]) || l.product_id}</div>
+                      {l.description && <div className="muted" style={{ whiteSpace: 'pre-line', fontSize: '.82rem' }}>{l.description}</div>}
+                    </td>
+                    <td className="num tnum">{fmtNumber(l.quantity)}</td>
+                    <td className="num tnum">{fmtEuro(Number(l.raw_currency_unit_price))}</td>
+                    <td className="num tnum">{fmtEuro(Number(l.raw_currency_unit_price) * l.quantity)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot><tr><td colSpan={3} className="num strong">Total HT</td><td className="num tnum strong">{fmtEuro(ar.montantHt)}</td></tr></tfoot>
+            </table>
+          </div>
+          {ar.remarques?.length > 0 && <ul className="muted">{ar.remarques.map((r) => <li key={r}>{r}</li>)}</ul>}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+export default function Objetrama() {
+  usePageTitle('OBJETRAMA');
+  const toast = useToast();
+  const confirmer = useConfirm();
+  const [data, setData] = useState(null);
+  const [filtre, setFiltre] = useState('');
+  const [apercu, setApercu] = useState(null);
+  const [busy, setBusy] = useState(null);
+
+  const load = async () => setData(await api.get('/objetrama'));
+  useEffect(() => { load().catch((e) => toast.error(e.message)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const visibles = useMemo(() => (data?.commandes || []).filter((c) =>
+    `${c.numero} ${c.refObj} ${c.clientFinal} ${c.arNumero}`.toLowerCase().includes(filtre.toLowerCase())), [data, filtre]);
+
+  const creer = async (c) => {
+    const ok = await confirmer({
+      title: 'Créer l’AR dans Pennylane ?',
+      message: <>Un devis POP FRANCE (modèle MY SUBLI) sera créé pour la commande <strong>{c.numero}</strong> · {c.clientFinal}. S’il existe déjà dans Pennylane, rien n’est créé.</>,
+      confirmLabel: 'Créer l’AR',
+    });
+    if (!ok) return;
+    setBusy(c.id);
+    try {
+      const { commande } = await api.post(`/objetrama/${c.id}/ar`);
+      if (commande.statut === 'ERREUR') toast.error(commande.message || 'Erreur Pennylane');
+      else toast.success(commande.statut === 'AR_EXISTANT' ? `AR déjà présent : ${commande.arNumero}` : `AR ${commande.arNumero} créé`);
+      await load();
+    } catch (e) { toast.error(e.message); }
+    finally { setBusy(null); }
+  };
+
+  if (!data) return <><PageHeader title="OBJETRAMA" /><Loading /></>;
+
+  return (
+    <>
+      <PageHeader
+        title="OBJETRAMA"
+        subtitle={data.arAuto
+          ? 'Commandes POP FRANCE reçues du Mac. L’AR Pennylane (modèle MY SUBLI) est créé automatiquement à la réception.'
+          : 'Commandes POP FRANCE reçues du Mac. Création automatique des AR désactivée ici (version de test ou Pennylane non configuré) : créez-les à la main.'}
+        actions={<button className="btn btn-secondary" onClick={() => load().catch((e) => toast.error(e.message))}><RefreshCw />Actualiser</button>}
+      />
+      <div className="card">
+        <div className="toolbar">
+          <SearchInput value={filtre} onChange={setFiltre} placeholder="N°, réf. OBJ, client, AR…" />
+          <span className="spacer" />
+          <span className="toolbar-info"><span><strong>{visibles.length}</strong> commande{visibles.length > 1 ? 's' : ''}</span></span>
+        </div>
+        {visibles.length === 0 ? (
+          <EmptyState icon={<Inbox />} title="Aucune commande reçue" text="Les commandes OBJETRAMA apparaissent ici dès que l’outil du Mac les a préparées." />
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr><th>Commande</th><th>Client final</th><th className="num">Mugs</th><th>AR Pennylane</th><th className="num">Montant HT</th><th>Reçue</th><th aria-label="Actions" /></tr>
+              </thead>
+              <tbody>
+                {visibles.map((c) => {
+                  const s = STATUTS[c.statut] || { label: c.statut, cls: '' };
+                  return (
+                    <tr key={c.id}>
+                      <td><div className="strong mono">{c.numero}</div><div className="muted mono">{c.refObj}</div></td>
+                      <td>
+                        <div className="strong">{c.clientFinal}</div>
+                        {(c.alertes?.length > 0 || c.message) && <div className="muted" style={{ fontSize: '.8rem' }}>{[...(c.alertes || []), c.message].filter(Boolean).join(' · ')}</div>}
+                      </td>
+                      <td className="num tnum">{fmtNumber(c.quantite)}</td>
+                      <td>
+                        <span className={`badge ${s.cls}`}>{s.label}</span>{' '}
+                        {c.arNumero && (c.arUrl
+                          ? <a href={c.arUrl} target="_blank" rel="noreferrer" className="mono">{c.arNumero} <ExternalLink size={12} /></a>
+                          : <span className="mono">{c.arNumero}</span>)}
+                      </td>
+                      <td className="num tnum">{c.arMontantHt != null ? fmtEuro(c.arMontantHt) : '—'}</td>
+                      <td className="muted">{fmtDateTime(c.createdAt)}</td>
+                      <td className="num" style={{ whiteSpace: 'nowrap' }}>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setApercu(c)} title="Aperçu de l’AR"><Eye />Aperçu</button>
+                        {(c.statut === 'RECU' || c.statut === 'ERREUR') && (
+                          <button className="btn btn-primary btn-sm" disabled={busy === c.id || !data.pennylane} onClick={() => creer(c)}>
+                            {busy === c.id ? <LoaderCircle className="spin" /> : <Send />}Créer l’AR
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {apercu && <Apercu commande={apercu} onClose={() => setApercu(null)} />}
+    </>
+  );
+}

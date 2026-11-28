@@ -19,7 +19,7 @@ function useMedia(requete) {
 import { Routes, Route, Navigate, Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   ClipboardList, Printer, Thermometer, Database, ChartColumn, Receipt, Building, Coffee, UserCog,
-  LogOut, PanelLeftClose, PanelLeftOpen, Menu, Truck,
+  LogOut, PanelLeftClose, PanelLeftOpen, Menu, Truck, FileText,
 } from 'lucide-react';
 import { useAuth } from './auth.jsx';
 import { ROLE_LABELS } from './constants.js';
@@ -39,6 +39,7 @@ import Facturation from './pages/Facturation.jsx';
 import ReleveDetail from './pages/ReleveDetail.jsx';
 import Users from './pages/Users.jsx';
 import Chronopost from './pages/Chronopost.jsx';
+import Objetrama from './pages/Objetrama.jsx';
 
 // Page d'accueil selon le rôle.
 const homeFor = (user) => (user?.role === 'COMPTABLE' ? '/facturation' : '/');
@@ -77,6 +78,7 @@ function sectionsPour(user) {
       liens: [
         ...(production ? [{ to: '/statistiques', label: 'Statistiques', icon: ChartColumn }] : []),
         ...(peutFacturer(user) ? [{ to: '/facturation', label: 'Facturation ESAT', icon: Receipt }] : []),
+        ...(user?.role === 'ADMIN' ? [{ to: '/objetrama', label: 'OBJETRAMA · AR', icon: FileText }] : []),
       ],
     },
     {
@@ -196,6 +198,7 @@ export default function App() {
       <Route path="/produits" element={<Protected roles={['ADMIN']}><Produits /></Protected>} />
       <Route path="/utilisateurs" element={<Protected roles={['ADMIN']}><Users /></Protected>} />
       <Route path="/chronopost" element={<Protected roles={['ADMIN']}><Chronopost /></Protected>} />
+      <Route path="/objetrama" element={<Protected roles={['ADMIN']} wide><Objetrama /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
