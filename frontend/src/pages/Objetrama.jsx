@@ -5,7 +5,7 @@
 //  vérifie, on prévisualise et on relance si besoin.
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck } from 'lucide-react';
+import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2 } from 'lucide-react';
 import { api } from '../api.js';
 import { fmtDateTime, fmtEuro, fmtNumber } from '../format.js';
 import { PageHeader, EmptyState, SearchInput, Loading, usePageTitle } from '../ui/bits.jsx';
@@ -35,6 +35,12 @@ function Pieces({ commande }) {
     </div>
   );
 }
+
+const VALIDATIONS = {
+  EN_ATTENTE: { label: 'Envoyé, en attente', cls: 'badge-warning' },
+  VALIDE: { label: 'Validé', cls: 'badge-success' },
+  MODIFS: { label: 'Modifs demandées', cls: 'badge-danger' },
+};
 
 const STATUTS = {
   RECU: { label: 'AR à créer', cls: 'badge-warning' },
@@ -115,6 +121,16 @@ export default function Objetrama() {
     finally { setBusy(null); }
   };
 
+  const lienClient = async (c) => {
+    try {
+      const { chemin } = await api.post(`/objetrama/${c.id}/lien`);
+      const url = `${window.location.origin}${chemin}`;
+      try { await navigator.clipboard.writeText(url); toast.success('Lien client copié : collez-le dans votre mail à OBJETRAMA.'); }
+      catch { window.prompt('Lien de validation à envoyer au client :', url); }
+      if (!c.lienJeton) await load();
+    } catch (e) { toast.error(e.message); }
+  };
+
   if (!data) return <><PageHeader title="OBJETRAMA" /><Loading /></>;
 
   return (
@@ -138,7 +154,7 @@ export default function Objetrama() {
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>Commande</th><th>Client final</th><th>Fichiers</th><th className="num">Mugs</th><th>AR Pennylane</th><th className="num">Montant HT</th><th>Reçue</th><th aria-label="Actions" /></tr>
+                <tr><th>Commande</th><th>Client final</th><th>Fichiers</th><th className="num">Mugs</th><th>AR Pennylane</th><th className="num">Montant HT</th><th>Validation client</th><th>Reçue</th><th aria-label="Actions" /></tr>
               </thead>
               <tbody>
                 {visibles.map((c) => {
@@ -159,9 +175,16 @@ export default function Objetrama() {
                           : <span className="mono">{c.arNumero}</span>)}
                       </td>
                       <td className="num tnum">{c.arMontantHt != null ? fmtEuro(c.arMontantHt) : '—'}</td>
+                      <td>
+                        {c.validation ? <span className={`badge ${VALIDATIONS[c.validation]?.cls || ''}`}>{VALIDATIONS[c.validation]?.label || c.validation}</span> : <span className="muted">—</span>}
+                        {c.validationPar && <div className="muted" style={{ fontSize: '.8rem' }}>{c.validationPar} · {fmtDateTime(c.validationLe)}</div>}
+                        {c.validation === 'MODIFS' && c.validationCommentaire && <div style={{ fontSize: '.8rem', maxWidth: 260 }}>« {c.validationCommentaire} »</div>}
+                      </td>
                       <td className="muted">{fmtDateTime(c.createdAt)}</td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
                         <button className="btn btn-ghost btn-sm" onClick={() => setApercu(c)} title="Aperçu de l’AR"><Eye />Aperçu</button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => lienClient(c)} title="Copier le lien de validation BAT + AR à envoyer au client"><Link2 />Lien client</button>
+                        {c.lienJeton && <a className="btn btn-ghost btn-sm" href={`/validation/${c.lienJeton}`} target="_blank" rel="noreferrer" title="Voir la page comme le client"><ExternalLink /></a>}
                         {(c.statut === 'RECU' || c.statut === 'ERREUR') && (
                           <button className="btn btn-primary btn-sm" disabled={busy === c.id || !data.pennylane} onClick={() => creer(c)}>
                             {busy === c.id ? <LoaderCircle className="spin" /> : <Send />}Créer l’AR

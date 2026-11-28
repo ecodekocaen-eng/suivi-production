@@ -1,0 +1,205 @@
+// ─────────────────────────────────────────────────────────────
+//  Page publique de validation (lien envoyé au client OBJETRAMA, sans compte) :
+//  BAT 3D + fichier d'impression, AR de commande, puis validation ou demande
+//  de modification. Aux couleurs MY SUBLI, indépendante de l'application.
+// ─────────────────────────────────────────────────────────────
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+
+const eur = (n) => (Number(n) || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+const date = (s) => (s ? new Date(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+const heure = (s) => (s ? new Date(s).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : '');
+const ONGLETS = { bat3d: 'Rendu 3D du mug', impression: 'Fichier d’impression' };
+
+async function appel(chemin, corps) {
+  const r = await fetch(`/api/public/validation/${chemin}`, corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `Erreur ${r.status}`);
+  return d;
+}
+
+const CSS = `
+.vb{--encre:#1d1d1f;--doux:#6e6e73;--ligne:#e5e5ea;--fond:#f5f5f7;--accent:#0b6e4f;--alerte:#b25000;
+  min-height:100vh;background:var(--fond);color:var(--encre);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:0 16px 64px}
+.vb *{box-sizing:border-box}
+.vb-wrap{max-width:1040px;margin:0 auto}
+.vb-top{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
+.vb-marque{font-weight:800;letter-spacing:.14em;font-size:15px}
+.vb-marque span{font-weight:400;color:var(--doux);letter-spacing:.02em;margin-left:10px;font-size:13px}
+.vb-ref{color:var(--doux);font-size:13px;text-align:right}
+.vb h1{font-size:30px;line-height:1.15;margin:18px 0 6px;letter-spacing:-.01em}
+.vb-sous{color:var(--doux);margin:0 0 24px}
+.vb-carte{background:#fff;border-radius:18px;padding:24px;margin-bottom:18px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.vb-etape{display:flex;align-items:center;gap:10px;margin:0 0 16px;font-size:18px}
+.vb-etape b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--encre);color:#fff;font-size:13px}
+.vb-onglets{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.vb-onglet{border:1px solid var(--ligne);background:#fff;border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
+.vb-onglet[aria-selected=true]{background:var(--encre);border-color:var(--encre);color:#fff}
+.vb-vue{width:100%;height:min(72vh,680px);border:1px solid var(--ligne);border-radius:12px;background:#fafafa}
+.vb-liens{display:flex;gap:14px;margin-top:10px;font-size:14px}
+.vb a{color:var(--encre)}
+.vb-infos{display:flex;gap:26px;flex-wrap:wrap;margin-top:14px;font-size:14px;color:var(--doux)}
+.vb-infos strong{color:var(--encre);display:block;font-size:15px}
+.vb table{width:100%;border-collapse:collapse;font-size:14px}
+.vb th{text-align:left;color:var(--doux);font-weight:500;border-bottom:1px solid var(--ligne);padding:8px 6px}
+.vb td{border-bottom:1px solid var(--ligne);padding:10px 6px;vertical-align:top}
+.vb .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.vb-desc{color:var(--doux);font-size:13px;white-space:pre-line;margin-top:2px}
+.vb-totaux{margin-left:auto;max-width:300px;margin-top:12px;font-size:14px}
+.vb-totaux div{display:flex;justify-content:space-between;padding:3px 0}
+.vb-totaux .ttc{font-weight:700;font-size:16px;border-top:1px solid var(--ligne);margin-top:4px;padding-top:8px}
+.vb label{display:block;font-size:14px;margin:0 0 6px;color:var(--doux)}
+.vb input[type=text],.vb textarea{width:100%;border:1px solid var(--ligne);border-radius:10px;padding:11px 12px;font:inherit;background:#fff}
+.vb textarea{min-height:110px;resize:vertical}
+.vb-case{display:flex;gap:10px;align-items:flex-start;margin:16px 0;color:var(--encre)!important;font-size:14px!important;cursor:pointer}
+.vb-case input{margin-top:3px;width:17px;height:17px;flex:none}
+.vb-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.vb-btn{border:0;border-radius:999px;padding:12px 22px;font:inherit;font-weight:600;cursor:pointer}
+.vb-btn.ok{background:var(--accent);color:#fff}
+.vb-btn.sec{background:#fff;border:1px solid var(--ligne);color:var(--encre)}
+.vb-btn:disabled{opacity:.5;cursor:default}
+.vb-erreur{color:#c0392b;font-size:14px;margin-top:10px}
+.vb-bandeau{border-radius:14px;padding:16px 18px;margin-bottom:18px;font-size:15px}
+.vb-bandeau.ok{background:#e7f5ee;color:#0b5a40}
+.vb-bandeau.modif{background:#fff3e6;color:#8a4000}
+.vb-pied{text-align:center;color:var(--doux);font-size:12px;margin-top:28px}
+@media(max-width:640px){.vb h1{font-size:24px}.vb-carte{padding:18px}.vb-vue{height:60vh}}
+`;
+
+export default function ValidationObjetrama() {
+  const { jeton } = useParams();
+  const [d, setD] = useState(null);
+  const [erreur, setErreur] = useState('');
+  const [onglet, setOnglet] = useState(null);
+  const [nom, setNom] = useState('');
+  const [accord, setAccord] = useState(false);
+  const [modif, setModif] = useState(false);
+  const [commentaire, setCommentaire] = useState('');
+  const [envoi, setEnvoi] = useState(false);
+  const [erreurForm, setErreurForm] = useState('');
+
+  useEffect(() => {
+    document.title = 'Validation de BAT · MY SUBLI';
+    const m = document.createElement('meta'); m.name = 'robots'; m.content = 'noindex'; document.head.appendChild(m);
+    appel(jeton).then((x) => { setD(x); setOnglet(x.pieces.find((p) => p.type === 'bat3d') ? 'bat3d' : x.pieces[0]?.type); }).catch((e) => setErreur(e.message));
+    return () => m.remove();
+  }, [jeton]);
+
+  const decider = async (decision) => {
+    setErreurForm(''); setEnvoi(true);
+    try {
+      const r = await appel(`${jeton}/decision`, { decision, nom, commentaire, accord });
+      setD((x) => ({ ...x, validation: r.validation }));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) { setErreurForm(e.message); } finally { setEnvoi(false); }
+  };
+
+  if (erreur) return <div className="vb"><style>{CSS}</style><div className="vb-wrap"><div className="vb-top"><div className="vb-marque">MY SUBLI</div></div><div className="vb-carte">{erreur}</div></div></div>;
+  if (!d) return <div className="vb"><style>{CSS}</style><div className="vb-wrap"><div className="vb-top"><div className="vb-marque">MY SUBLI</div></div><p className="vb-sous">Chargement…</p></div></div>;
+
+  const v = d.validation;
+  const valide = v.statut === 'VALIDE';
+  const pieceVue = d.pieces.find((p) => p.type === onglet);
+  const urlPiece = (p, dl) => `/api/public/validation/${jeton}/pieces/${p.i}${dl ? '?telecharger=1' : ''}`;
+
+  return (
+    <div className="vb">
+      <style>{CSS}</style>
+      <div className="vb-wrap">
+        <div className="vb-top">
+          <div className="vb-marque">MY SUBLI<span>Impression par sublimation</span></div>
+          <div className="vb-ref">Commande {d.numero}{d.refObj ? <><br />Réf. {d.refObj}</> : null}</div>
+        </div>
+
+        <h1>Validation de votre BAT et de l’AR de commande</h1>
+        <p className="vb-sous">{d.clientFinal} · {d.quantite} mug{d.quantite > 1 ? 's' : ''}. Vérifiez le visuel et la commande, puis validez pour lancer la production.</p>
+
+        {valide && <div className="vb-bandeau ok">✓ BAT et AR validés par <strong>{v.par}</strong> le {heure(v.le)}. Merci, la production est lancée.</div>}
+        {v.statut === 'MODIFS' && <div className="vb-bandeau modif">Demande de modification envoyée par <strong>{v.par}</strong> le {heure(v.le)} : « {v.commentaire} ». Nous revenons vers vous avec un BAT corrigé.</div>}
+
+        <section className="vb-carte">
+          <h2 className="vb-etape"><b>1</b>Le BAT</h2>
+          {d.pieces.length === 0 ? <p className="vb-sous">Le visuel est en cours de préparation.</p> : (
+            <>
+              <div className="vb-onglets" role="tablist">
+                {d.pieces.map((p) => (
+                  <button key={p.i} type="button" role="tab" className="vb-onglet" aria-selected={p.type === onglet} onClick={() => setOnglet(p.type)}>{ONGLETS[p.type] || p.nom}</button>
+                ))}
+              </div>
+              {pieceVue && (
+                <>
+                  {pieceVue.contentType === 'application/pdf'
+                    ? <iframe className="vb-vue" title={ONGLETS[pieceVue.type]} src={`${urlPiece(pieceVue)}#view=FitH&toolbar=0`} />
+                    : <img className="vb-vue" style={{ objectFit: 'contain' }} alt={ONGLETS[pieceVue.type]} src={urlPiece(pieceVue)} />}
+                  <div className="vb-liens">
+                    <a href={urlPiece(pieceVue)} target="_blank" rel="noreferrer">Ouvrir en grand</a>
+                    <a href={urlPiece(pieceVue, true)}>Télécharger</a>
+                  </div>
+                </>
+              )}
+              <div className="vb-infos">
+                <div>Quantité<strong>{d.quantite}</strong></div>
+                {d.marquage && <div>Taille de marquage<strong>{d.marquage}</strong></div>}
+                <div>Impression<strong>{d.technique || 'Sublimation quadri'}</strong></div>
+              </div>
+            </>
+          )}
+        </section>
+
+        <section className="vb-carte">
+          <h2 className="vb-etape"><b>2</b>L’AR de commande{d.ar.numero ? <span style={{ color: 'var(--doux)', fontSize: 14, fontWeight: 400 }}>· {d.ar.numero}</span> : null}</h2>
+          <table>
+            <thead><tr><th>Désignation</th><th className="n">Qté</th><th className="n">PU HT</th><th className="n">Total HT</th></tr></thead>
+            <tbody>
+              {d.ar.lignes.map((l, i) => (
+                <tr key={i}>
+                  <td>{l.libelle}{l.description && <div className="vb-desc">{l.description}</div>}</td>
+                  <td className="n">{l.quantite}</td><td className="n">{eur(l.pu)}</td><td className="n">{eur(l.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="vb-totaux">
+            <div><span>Total HT</span><span>{eur(d.ar.totalHt)}</span></div>
+            <div><span>TVA 20 %</span><span>{eur(d.ar.tva)}</span></div>
+            <div className="ttc"><span>Total TTC</span><span>{eur(d.ar.totalTtc)}</span></div>
+          </div>
+          <div className="vb-liens" style={{ justifyContent: 'space-between' }}>
+            <span style={{ color: 'var(--doux)' }}>{d.ar.deadline ? `Valable jusqu’au ${date(d.ar.deadline)}` : ''}</span>
+            {d.ar.pdf && <a href={d.ar.pdf} target="_blank" rel="noreferrer">Télécharger l’AR (PDF)</a>}
+          </div>
+        </section>
+
+        {!valide && (
+          <section className="vb-carte">
+            <h2 className="vb-etape"><b>3</b>Votre validation</h2>
+            <label htmlFor="vb-nom">Votre nom</label>
+            <input id="vb-nom" type="text" value={nom} onChange={(e) => setNom(e.target.value)} autoComplete="name" placeholder="Prénom Nom" />
+            {!modif ? (
+              <>
+                <label className="vb-case"><input type="checkbox" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
+                  J’ai vérifié le BAT (textes, orthographe, couleurs, position du marquage) et j’accepte l’AR de commande ci-dessus. Je donne mon accord pour lancer la production.</label>
+                <div className="vb-actions">
+                  <button type="button" className="vb-btn ok" disabled={envoi || !accord || nom.trim().length < 2} onClick={() => decider('VALIDE')}>{envoi ? 'Envoi…' : 'Valider le BAT et l’AR'}</button>
+                  <button type="button" className="vb-btn sec" disabled={envoi} onClick={() => setModif(true)}>Demander une modification</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <label htmlFor="vb-com" style={{ marginTop: 16 }}>Modifications souhaitées</label>
+                <textarea id="vb-com" value={commentaire} onChange={(e) => setCommentaire(e.target.value)} placeholder="Ex. : logo plus grand, couleur du texte, position…" />
+                <div className="vb-actions" style={{ marginTop: 14 }}>
+                  <button type="button" className="vb-btn ok" style={{ background: 'var(--alerte)' }} disabled={envoi || nom.trim().length < 2 || commentaire.trim().length < 3} onClick={() => decider('MODIFS')}>{envoi ? 'Envoi…' : 'Envoyer la demande'}</button>
+                  <button type="button" className="vb-btn sec" disabled={envoi} onClick={() => setModif(false)}>Annuler</button>
+                </div>
+              </>
+            )}
+            {erreurForm && <div className="vb-erreur">{erreurForm}</div>}
+          </section>
+        )}
+
+        <p className="vb-pied">MY SUBLI · Les couleurs à l’écran peuvent légèrement différer du rendu imprimé.</p>
+      </div>
+    </div>
+  );
+}

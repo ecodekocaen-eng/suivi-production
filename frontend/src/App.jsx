@@ -40,6 +40,7 @@ import ReleveDetail from './pages/ReleveDetail.jsx';
 import Users from './pages/Users.jsx';
 import Chronopost from './pages/Chronopost.jsx';
 import Objetrama from './pages/Objetrama.jsx';
+import ValidationObjetrama from './pages/ValidationObjetrama.jsx';
 
 // Page d'accueil selon le rôle.
 const homeFor = (user) => (user?.role === 'COMPTABLE' ? '/facturation' : '/');
@@ -186,6 +187,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/validation/:jeton" element={<ValidationObjetrama />} />
       <Route path="/" element={<Protected wide><Dashboard /></Protected>} />
       <Route path="/commandes/:id" element={<Protected><CommandeDetail /></Protected>} />
       <Route path="/impression" element={<Protected><Impression /></Protected>} />

@@ -7,6 +7,7 @@ import { requireAdmin } from '../middleware/role.middleware.js';
 import { requireAgentObjetrama } from '../middleware/agent.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as c from '../controllers/objetrama.controller.js';
+import { creerLien } from '../controllers/validationObjetrama.controller.js';
 
 export const agentObjetramaRoutes = Router();
 agentObjetramaRoutes.use(requireAgentObjetrama);
@@ -20,4 +21,5 @@ router.get('/', asyncHandler(c.lister));
 router.get('/:id/apercu', asyncHandler(c.apercu));
 router.post('/:id/ar', asyncHandler(c.creer));
 router.get('/:id/pieces/:i', asyncHandler(c.voirPiece));
+router.post('/:id/lien', asyncHandler(creerLien));
 export default router;

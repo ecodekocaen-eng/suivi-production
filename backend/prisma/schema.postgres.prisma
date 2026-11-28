@@ -326,6 +326,12 @@ model ArObjetrama {
   quantite    Int      @default(0) // mugs
   donnees     String? // JSON envoyé par l'outil du Mac (lignes, livraison, BAT, alertes)
   pieces      String? // JSON [{type, nom, key, taille, contentType}] : BAT, BAT 3D, fichier d’impression
+  lienJeton   String?  @unique // lien de validation envoyé au client
+  validation  String?  // EN_ATTENTE | VALIDE | MODIFS
+  validationPar String?
+  validationLe  DateTime?
+  validationCommentaire String?
+  validationIp  String?
   statut      String   @default("RECU") // RECU | AR_CREE | AR_EXISTANT | ERREUR
   arId        String?
   arNumero    String?

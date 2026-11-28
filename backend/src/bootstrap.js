@@ -60,6 +60,13 @@ export async function ensureSchema() {
     )`);
     await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "ArObjetrama_numero_key" ON "ArObjetrama"("numero")');
     await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "pieces" TEXT');
+    await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "lienJeton" TEXT');
+    await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "validation" TEXT');
+    await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "validationPar" TEXT');
+    await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "validationLe" TIMESTAMP(3)');
+    await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "validationCommentaire" TEXT');
+    await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "validationIp" TEXT');
+    await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "ArObjetrama_lienJeton_key" ON "ArObjetrama"("lienJeton")');
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "Modele" (
       "id" SERIAL NOT NULL,
       "reference" TEXT NOT NULL,
