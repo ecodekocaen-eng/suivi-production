@@ -6,7 +6,7 @@
 //  - /api/objetrama (ADMIN) : liste, aperçu de l'AR, création à la main.
 // ─────────────────────────────────────────────────────────────
 import { prisma } from '../prisma.js';
-import { saveBuffer, readStream } from '../storage.js';
+import { readStream, infosFichier, STORAGE_DRIVER, BLOB_PREFIX } from '../storage.js';
 import { pennylaneConfigure } from '../services/pennylane/client.js';
 import { construireAR, creerAR } from '../services/pennylane/arObjetrama.js';
 
@@ -72,24 +72,48 @@ export async function creer(req, res) {
 }
 
 // ── Pièces de la commande (BAT OBJETRAMA, BAT 3D, fichier d'impression) ─────
-const TYPES_PIECE = ['bat', 'bat3d', 'impression'];
+const TYPES_PIECE = ['bat3d', 'bat', 'impression'];
 const MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
 
-// Envoi d'une pièce par le Mac : corps brut (≤ 4 Mo), ?type=bat|bat3d|impression&nom=…
-// Une pièce de même nom remplace la précédente.
-export async function recevoirPiece(req, res) {
+const nomPiece = (n) => String(n || '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
+const extPiece = (n) => (n.split('.').pop() || '').toLowerCase();
+const cheminPiece = (numero, nom) => `${BLOB_PREFIX}objetrama/${numero}/${nom}`;
+
+// Étape 1 — le Mac demande un lien d'envoi direct vers le stockage (comme les gros
+// fichiers de l'application) : le fichier ne passe pas par le serveur, aucune limite de taille.
+export async function lienPiece(req, res) {
+  if (STORAGE_DRIVER !== 'blob') return res.status(400).json({ error: 'Stockage Blob requis.' });
   const rec = await prisma.arObjetrama.findUnique({ where: { numero: String(req.params.numero) } });
   if (!rec) return res.status(404).json({ error: 'Commande inconnue : envoyez la commande avant ses pièces.' });
-  const type = String(req.query.type || '');
-  const nom = String(req.query.nom || '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
-  const ext = (nom.split('.').pop() || '').toLowerCase();
-  if (!TYPES_PIECE.includes(type) || !MIME[ext]) return res.status(400).json({ error: 'type ou nom de fichier invalide.' });
-  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'fichier vide.' });
-  const { key } = await saveBuffer(req.body, { subdir: `objetrama/${rec.numero}`, filename: nom, contentType: MIME[ext] });
-  const pieces = lirePieces(rec).filter((p) => p.nom !== nom);
-  pieces.push({ type, nom, key, taille: req.body.length, contentType: MIME[ext] });
+  const nom = nomPiece(req.body?.nom);
+  const mime = MIME[extPiece(nom)];
+  if (!TYPES_PIECE.includes(req.body?.type) || !mime) return res.status(400).json({ error: 'type ou nom de fichier invalide.' });
+  const { issueSignedToken, presignUrl } = await import('@vercel/blob');
+  const pathname = cheminPiece(rec.numero, nom);
+  const jeton = await issueSignedToken({ pathname, operations: ['put'], validUntil: Date.now() + 30 * 60 * 1000,
+    allowedContentTypes: [mime], maximumSizeInBytes: 300 * 1024 * 1024 });
+  const { presignedUrl } = await presignUrl(jeton, { pathname, operation: 'put', allowOverwrite: true, addRandomSuffix: false });
+  const storeId = (process.env.BLOB_STORE_ID || (process.env.BLOB_READ_WRITE_TOKEN || '').split('_')[3] || '').replace(/^store_/, '');
+  res.json({ url: presignedUrl, entetes: { 'x-api-version': '12', 'x-vercel-blob-store-id': storeId, 'x-vercel-blob-access': 'private', 'x-content-type': mime } });
+}
+
+// Étape 2 — une fois le fichier envoyé, le Mac le fait inscrire sur la commande.
+// Une pièce de même nom (ou son ancien aperçu JPEG) est remplacée.
+export async function confirmerPiece(req, res) {
+  const rec = await prisma.arObjetrama.findUnique({ where: { numero: String(req.params.numero) } });
+  if (!rec) return res.status(404).json({ error: 'Commande inconnue.' });
+  const nom = nomPiece(req.body?.nom);
+  const type = req.body?.type;
+  if (!TYPES_PIECE.includes(type) || !MIME[extPiece(nom)]) return res.status(400).json({ error: 'type ou nom de fichier invalide.' });
+  const key = cheminPiece(rec.numero, nom);
+  let infos;
+  try { infos = await infosFichier(key); } catch { return res.status(404).json({ error: 'Fichier non reçu par le stockage.' }); }
+  const radical = nom.replace(/\.[^.]+$/, '');
+  const pieces = lirePieces(rec).filter((p) => p.nom.replace(/\.[^.]+$/, '') !== radical);
+  pieces.push({ type, nom, key, taille: infos.taille, contentType: MIME[extPiece(nom)] });
+  pieces.sort((x, y) => TYPES_PIECE.indexOf(x.type) - TYPES_PIECE.indexOf(y.type) || x.nom.localeCompare(y.nom));
   await prisma.arObjetrama.update({ where: { id: rec.id }, data: { pieces: JSON.stringify(pieces) } });
-  res.json({ ok: true, pieces: pieces.length });
+  res.json({ ok: true, taille: infos.taille });
 }
 
 // Affichage d'une pièce dans le navigateur (ADMIN).
