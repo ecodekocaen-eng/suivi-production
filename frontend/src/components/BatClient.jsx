@@ -158,7 +158,7 @@ export default function BatClient({ batId, onClose, onChange }) {
     const { fabriquerMaquette } = await import('../objetrama/maquette.js');
     const couleurs = v.mug === 'bicolore' && v.couleur ? { interieur: v.couleur, anse: v.couleur } : {};
     const m = await fabriquerMaquette({ fichier, mat: v.mug === 'mat', couleurs, position: v.position || 'centre', avec3d, onEtape: (t) => setEtape(`${etiquette}${t}`) });
-    const base = `BAT${bat.id}-${k + 1}_${String(v.nom || f.client || '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}_${v.mug}${v.quantite ? `_x${v.quantite}` : ''}`;
+    const base = `BAT${bat.id}-${k + 1}_${String(v.nom || 'visuel').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}_${v.mug}${v.quantite ? `_x${v.quantite}` : ''}`;
     setEtape(`${etiquette}envoi…`);
     await envoyer(v.id, 'impression', `IMPRESSION_${base}.pdf`, m.impression);
     if (m.bat3d) await envoyer(v.id, 'bat3d', `BAT3D_${base}.pdf`, m.bat3d);
