@@ -1,0 +1,1 @@
+three r128 (MIT), pdf-lib 1.17.1 (MIT), mp4-muxer 5.2.2 (MIT) : copies locales, chargées à la demande pour la maquette 3D OBJETRAMA.

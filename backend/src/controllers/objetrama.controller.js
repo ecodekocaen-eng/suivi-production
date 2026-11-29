@@ -223,3 +223,13 @@ export async function refait(req, res) {
   if (!le || a.le === le) await prisma.arObjetrama.update({ where: { id: rec.id }, data: { aRefaire: null } });
   res.json({ ok: true });
 }
+
+// Pièces fabriquées dans le navigateur (maquette immédiate après remplacement du fichier) : mêmes étapes que le Mac.
+async function parId(req, res) {
+  const rec = await prisma.arObjetrama.findUnique({ where: { id: Number(req.params.id) } });
+  if (!rec) { res.status(404).json({ error: 'Commande introuvable.' }); return null; }
+  req.params.numero = rec.numero;
+  return rec;
+}
+export async function lienPieceAdmin(req, res) { if (await parId(req, res)) return lienPiece(req, res); }
+export async function confirmerPieceAdmin(req, res) { if (await parId(req, res)) return confirmerPiece(req, res); }

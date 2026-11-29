@@ -28,4 +28,6 @@ router.post('/:id/commande', asyncHandler(c.creerCommande));
 router.patch('/:id', asyncHandler(c.modifier));
 router.post('/:id/remplacement/lien', asyncHandler(c.lienRemplacement));
 router.post('/:id/remplacement', asyncHandler(c.remplacer));
+router.post('/:id/pieces/lien', asyncHandler(c.lienPieceAdmin));
+router.post('/:id/pieces/confirmer', asyncHandler(c.confirmerPieceAdmin));
 export default router;

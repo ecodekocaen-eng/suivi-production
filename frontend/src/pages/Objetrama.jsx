@@ -12,6 +12,7 @@ import { fmtDateTime, fmtEuro, fmtNumber } from '../format.js';
 import { PageHeader, EmptyState, SearchInput, Loading, usePageTitle } from '../ui/bits.jsx';
 import { useConfirm, useToast } from '../ui/feedback.jsx';
 import Modal from '../ui/Modal.jsx';
+import { fabriquerMaquette } from '../objetrama/maquette.js';
 
 const PIECES = {
   video: { label: 'Vidéo', icon: Film, titre: 'Vidéo 3D du mug qui tourne' },
@@ -39,30 +40,53 @@ function Pieces({ commande }) {
   );
 }
 
+// Envoi direct d'un fichier vers le stockage puis inscription sur la commande.
+async function envoyerPiece(id, type, nom, blob) {
+  const lien = await api.post(`/objetrama/${id}/pieces/lien`, { type, nom });
+  const r = await fetch(lien.url, { method: 'PUT', headers: lien.entetes, body: blob });
+  if (!r.ok) throw new Error(`Envoi de ${nom} impossible (${r.status})`);
+  await api.post(`/objetrama/${id}/pieces/confirmer`, { type, nom });
+}
+
+const positionDe = (c) => (/côté gauche/.test(c.position || '') ? 'gauche' : /côté droit/.test(c.position || '') ? 'droite' : 'centre');
+
 function Modifier({ commande, onClose, onSaved }) {
   const toast = useToast();
   const [sortie, setSortie] = useState(commande.sortieSouhaitee || '');
   const [fichier, setFichier] = useState(null);
+  const [position, setPosition] = useState(positionDe(commande));
   const [busy, setBusy] = useState(false);
+  const [etape, setEtape] = useState('');
   const valide = commande.validation === 'VALIDE';
   const enregistrer = async () => {
     setBusy(true);
     try {
       if ((sortie || null) !== (commande.sortieSouhaitee || null)) await api.patch(`/objetrama/${commande.id}`, { sortieSouhaitee: sortie || null });
       if (fichier) {
+        // 1. Maquette fabriquée ici, tout de suite (gabarit, BAT 3D, vidéo).
+        const ligne = (commande.lignes || []).find((l) => /^\d{6}$/.test(String(l.article || ''))) || {};
+        const art = ligne.article || '671375';
+        const mt = /(\d+(?:[.,]\d+)?)\s*[xX]\s*\d/.exec(commande.bat?.taille || '');
+        const m = await fabriquerMaquette({ fichier, mat: art === '100246', position, marquageW: mt ? Number(mt[1].replace(',', '.')) : null, onEtape: setEtape });
+        const base = `${commande.numero}_${art}${ligne.qte ? `_x${ligne.qte}` : ''}`;
+        setEtape('Envoi des fichiers…');
+        await envoyerPiece(commande.id, 'impression', `OBJETRAMA_${base}.pdf`, m.impression);
+        await envoyerPiece(commande.id, 'bat3d', `BAT3D_${base}.pdf`, m.bat3d);
+        if (m.video) await envoyerPiece(commande.id, 'video', `VIDEO3D_${base}.mp4`, m.video);
+        // 2. Le fichier source part aussi au Mac, pour mettre à jour le dossier d'impression.
         const lien = await api.post(`/objetrama/${commande.id}/remplacement/lien`, { nom: fichier.name });
         const r = await fetch(lien.url, { method: 'PUT', headers: lien.entetes, body: fichier });
-        if (!r.ok) throw new Error(`Envoi du fichier impossible (${r.status})`);
+        if (!r.ok) throw new Error(`Envoi du fichier source impossible (${r.status})`);
         await api.post(`/objetrama/${commande.id}/remplacement`, { pathname: lien.pathname, nom: fichier.name });
-        toast.success('Fichier remplacé : le Mac refait le fichier d’impression, le BAT 3D et la vidéo (10 min max).');
+        toast.success(`Maquette refaite : vous pouvez envoyer le lien au client.${m.alertes.length ? ` (${m.alertes.join(' · ')})` : ''}`);
       } else toast.success('Enregistré.');
       onSaved();
-    } catch (e) { toast.error(e.message); } finally { setBusy(false); }
+    } catch (e) { toast.error(e.message); } finally { setBusy(false); setEtape(''); }
   };
   return (
     <Modal title={`Modifier la commande ${commande.numero}`} description={commande.clientFinal} icon={<Pencil />} onClose={onClose} busy={busy}
            footer={<><button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Annuler</button>
-             <button type="button" className="btn btn-primary" onClick={enregistrer} disabled={busy}>{busy ? <LoaderCircle className="spin" /> : null}Enregistrer</button></>}>
+             <button type="button" className="btn btn-primary" onClick={enregistrer} disabled={busy}>{busy ? <LoaderCircle className="spin" /> : null}{busy ? (etape || 'Enregistrement…') : 'Enregistrer'}</button></>}>
       <div className="field">
         <label htmlFor="obj-sortie">Date de sortie (délai express)</label>
         <input id="obj-sortie" type="date" value={sortie} onChange={(e) => setSortie(e.target.value)} />
@@ -70,11 +94,19 @@ function Modifier({ commande, onClose, onSaved }) {
       </div>
       <div className="field" style={{ marginTop: 16 }}>
         <label htmlFor="obj-fichier">Remplacer le fichier de marquage</label>
-        <input id="obj-fichier" type="file" accept=".pdf,.png,.jpg,.jpeg" disabled={valide} onChange={(e) => setFichier(e.target.files?.[0] || null)} />
+        <input id="obj-fichier" type="file" accept=".pdf,.png,.jpg,.jpeg" disabled={valide || busy} onChange={(e) => setFichier(e.target.files?.[0] || null)} />
+        {!valide && (
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, fontSize: '.85rem' }}>
+            Logo :
+            {[['centre', 'centré'], ['gauche', 'côté gauche'], ['droite', 'côté droit']].map(([v, l]) => (
+              <button key={v} type="button" className={`btn btn-sm ${position === v ? 'btn-primary' : 'btn-secondary'}`} disabled={busy} onClick={() => setPosition(v)}>{l}</button>
+            ))}
+          </div>
+        )}
         <p className="muted" style={{ fontSize: '.82rem' }}>{valide
           ? 'BAT déjà validé : modifiez directement la commande de production.'
-          : 'Le fichier de marquage seul (comme le PROD d’OBJETRAMA), pas le gabarit : le Mac le pose dans le gabarit (200 × 97 mm max) et refait le BAT 3D et la vidéo. Si le client avait demandé une modification, son BAT redevient « à valider ».'}</p>
-        {commande.aRefaire && <p style={{ fontSize: '.82rem' }}>⟳ Nouveau fichier « {commande.aRefaire.nom} » en cours de traitement par le Mac.</p>}
+          : 'Le fichier de marquage seul (comme le PROD d’OBJETRAMA), pas le gabarit. La maquette est refaite ici même, en 30 s environ (fichier d’impression 200 × 97 mm max, BAT 3D, vidéo) : gardez la page ouverte. Le lien client montre aussitôt la nouvelle version. Si le client avait demandé une modification, son BAT redevient « à valider ».'}</p>
+        {commande.aRefaire && <p style={{ fontSize: '.82rem' }}>⟳ Dossier d’impression du Mac mis à jour à sa prochaine relève (« {commande.aRefaire.nom} »).</p>}
       </div>
     </Modal>
   );
@@ -228,7 +260,7 @@ export default function Objetrama() {
                         <div className="strong">{c.clientFinal}</div>
                         {(c.alertes?.length > 0 || c.message) && <div className="muted" style={{ fontSize: '.8rem' }}>{[...(c.alertes || []), c.message].filter(Boolean).join(' · ')}</div>}
                       </td>
-                      <td><Pieces commande={c} />{c.aRefaire && <div className="muted" style={{ fontSize: '.78rem', marginTop: 4 }}>⟳ nouveau fichier en traitement</div>}{c.sortieSouhaitee && <div style={{ fontSize: '.78rem', marginTop: 4 }}>⚡ sortie le {c.sortieSouhaitee.split('-').reverse().join('/')}</div>}</td>
+                      <td><Pieces commande={c} />{c.aRefaire && <div className="muted" style={{ fontSize: '.78rem', marginTop: 4 }}>⟳ dossier du Mac à mettre à jour</div>}{c.sortieSouhaitee && <div style={{ fontSize: '.78rem', marginTop: 4 }}>⚡ sortie le {c.sortieSouhaitee.split('-').reverse().join('/')}</div>}</td>
                       <td className="num tnum">{fmtNumber(c.quantite)}</td>
                       <td>
                         <span className={`badge ${s.cls}`}>{s.label}</span>{' '}
