@@ -147,7 +147,7 @@ async function videoMp4(Mux, s, u, onProgres) {
 export async function fabriquerMaquette({ fichier, mat = false, position = 'centre', marquageW = null, onEtape = () => {} }) {
   onEtape('Chargement des outils…');
   const [THREE, PDFLib, Mux] = await Promise.all([
-    import('../vendor/three-r128.module.js'), import('../vendor/pdf-lib.esm.min.js'), import('../vendor/mp4-muxer.mjs'),
+    import('../vendor/three-r128.module.js'), import('../vendor/pdf-lib.esm.js'), import('../vendor/mp4-muxer.mjs'),
   ]);
   onEtape('Pose dans le gabarit…');
   const imp = await fichierImpression({ PDFLib, fichier, position, marquageW });
