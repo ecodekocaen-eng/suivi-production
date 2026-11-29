@@ -255,12 +255,18 @@ const fiche = (c) => ({
 export async function clientsPennylane(req, res) {
   if (!pennylaneConfigure()) return res.status(503).json({ error: 'Pennylane non configuré.' });
   const brut = String(req.query.q || '').trim();
-  if (brut.length < 2) return res.json({ clients: [], total: 0, aide: 'Tapez au moins 2 lettres du nom ou le SIRET.' });
-  const variantes = [...new Set([brut, brut.toUpperCase(), brut.charAt(0).toUpperCase() + brut.slice(1).toLowerCase(), brut.toLowerCase()])];
+  const copie = await prisma.clientPennylane.count();
+  if (brut.length < 2) return res.json({ clients: [], total: 0, copie });
+  const vus = new Map();
+  // 1. Copie locale : le nom (ou SIRET, ville) CONTIENT le texte — ex. « projecteam » → « E-PROJECTEAM ».
+  const local = await prisma.clientPennylane.findMany({ take: 50, orderBy: { nom: 'asc' }, where: { OR: [
+    { nom: { contains: brut, mode: 'insensitive' } }, { siret: { contains: brut.replace(/\s/g, '') } }, { ville: { contains: brut, mode: 'insensitive' } }] } });
+  for (const c of local) vus.set(c.id, { id: c.id, nom: c.nom, siret: c.siret || '', ville: c.ville || '', cp: c.cp || '' });
+  // 2. En direct dans Pennylane (clients créés depuis la dernière copie) : « commence par » ou SIRET exact.
+  const variantes = [...new Set([brut, brut.toUpperCase(), brut.charAt(0).toUpperCase() + brut.slice(1).toLowerCase()])];
   const filtres = variantes.map((v) => [{ field: 'name', operator: 'start_with', value: v }]);
   const chiffres = brut.replace(/\s/g, '');
-  if (/^\d{9,14}$/.test(chiffres)) filtres.push([{ field: 'reg_no', operator: 'eq', value: chiffres }], [{ field: 'reg_no', operator: 'eq', value: chiffres.slice(0, 9) }]);
-  const vus = new Map();
+  if (/^\d{9,14}$/.test(chiffres)) filtres.push([{ field: 'reg_no', operator: 'eq', value: chiffres }]);
   for (const filter of filtres) {
     try {
       const r = await pl('/customers', { query: { limit: 50, filter } });
@@ -268,7 +274,25 @@ export async function clientsPennylane(req, res) {
     } catch (e) { if (e.status === 429) break; }
   }
   const liste = [...vus.values()].sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
-  res.json({ clients: liste.slice(0, 50), total: liste.length });
+  res.json({ clients: liste.slice(0, 50), total: liste.length, copie });
+}
+
+// Copie de tous les clients Pennylane, par tranches (appeler tant que `suivant` n'est pas nul).
+export async function syncClientsPennylane(req, res) {
+  if (!pennylaneConfigure()) return res.status(503).json({ error: 'Pennylane non configuré.' });
+  let cursor = req.body?.suivant || undefined;
+  let n = 0;
+  for (let page = 0; page < 12; page += 1) {
+    const r = await pl('/customers', { query: { limit: 100, cursor } });
+    for (const c of r?.items || []) {
+      const { tva, ...f } = fiche(c); // eslint-disable-line no-unused-vars
+      await prisma.clientPennylane.upsert({ where: { id: f.id }, create: { ...f, majLe: new Date() }, update: { nom: f.nom, siret: f.siret, ville: f.ville, cp: f.cp, majLe: new Date() } });
+      n += 1;
+    }
+    cursor = r?.has_more ? r.next_cursor : null;
+    if (!cursor) break;
+  }
+  res.json({ copies: n, suivant: cursor || null, total: await prisma.clientPennylane.count() });
 }
 
 const descMug = (v, titre) => riche(

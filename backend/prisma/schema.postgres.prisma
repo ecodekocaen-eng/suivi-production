@@ -375,3 +375,14 @@ model BatCommande {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 }
+
+// Copie locale des clients Pennylane (nom, SIRET, ville) pour chercher « contient »
+// (l'API Pennylane ne cherche que « commence par »). Remplie par /api/bat/pennylane/sync.
+model ClientPennylane {
+  id        String   @id
+  nom       String
+  siret     String?
+  ville     String?
+  cp        String?
+  majLe     DateTime @default(now())
+}

@@ -9,6 +9,7 @@ import * as c from '../controllers/bat.controller.js';
 const router = Router();
 router.use(requireAuth, requireAdmin);
 router.get('/pennylane/clients', asyncHandler(c.clientsPennylane));
+router.post('/pennylane/sync', asyncHandler(c.syncClientsPennylane));
 router.get('/', asyncHandler(c.lister));
 router.post('/', asyncHandler(c.creer));
 router.get('/:id', asyncHandler(c.lire_));

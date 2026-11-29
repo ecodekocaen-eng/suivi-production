@@ -24,6 +24,21 @@ const formVide = () => ({ client: '', nom: '', dateCommande: new Date().toISOStr
 function ClientPennylane({ bat, onChoisi }) {
   const [q, setQ] = useState('');
   const [liste, setListe] = useState(null);
+  const [copie, setCopie] = useState(null);
+  const [sync, setSync] = useState('');
+  // Copie complète des clients Pennylane (recherche « contient »), par tranches.
+  const copier = async () => {
+    let suivant = null; let total = 0;
+    try {
+      do {
+        setSync(`Copie des clients Pennylane… ${total}`);
+        const r = await api.post('/bat/pennylane/sync', { suivant });
+        suivant = r.suivant; total = r.total;
+      } while (suivant);
+      setCopie(total); setSync('');
+      if (q.trim().length >= 2) api.get(`/bat/pennylane/clients?q=${encodeURIComponent(q.trim())}`).then((r) => setListe(r.clients));
+    } catch (e) { setSync(`Copie interrompue : ${e.message}`); }
+  };
   const [ouvert, setOuvert] = useState(false);
   const minuterie = useRef(null);
   useEffect(() => {
@@ -32,7 +47,7 @@ function ClientPennylane({ bat, onChoisi }) {
     if (q.trim().length < 2) { setListe('aide'); return undefined; }
     setListe(null);
     minuterie.current = setTimeout(() => {
-      api.get(`/bat/pennylane/clients?q=${encodeURIComponent(q.trim())}`).then((r) => setListe(r.clients)).catch(() => setListe([]));
+      api.get(`/bat/pennylane/clients?q=${encodeURIComponent(q.trim())}`).then((r) => { setListe(r.clients); setCopie(r.copie); }).catch(() => setListe([]));
     }, 350);
     return () => clearTimeout(minuterie.current);
   }, [q, ouvert]);
@@ -41,14 +56,14 @@ function ClientPennylane({ bat, onChoisi }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Search size={14} />
         <input type="text" value={ouvert ? q : (bat?.plClientNom || '')} placeholder="Client Pennylane : début du nom ou SIRET…"
-               onFocus={() => { setOuvert(true); setQ(''); }} onBlur={() => setTimeout(() => setOuvert(false), 200)} onChange={(e) => setQ(e.target.value)} style={{ width: '100%' }} />
+               onFocus={() => { setOuvert(true); setQ(''); }} onBlur={() => setTimeout(() => setOuvert(false), 250)} onChange={(e) => setQ(e.target.value)} style={{ width: '100%' }} />
       </div>
       {bat?.plClientSiret && !ouvert && <div className="muted" style={{ fontSize: '.78rem' }}>SIRET {bat.plClientSiret}</div>}
       {ouvert && (
         <div className="card" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, maxHeight: 260, overflow: 'auto', marginTop: 4, padding: 4 }}>
           {liste === 'aide' ? <div className="muted" style={{ padding: 8 }}>Tapez le début du nom (au moins 2 lettres) ou le SIRET.</div>
             : liste === null ? <div className="muted" style={{ padding: 8 }}>Recherche dans Pennylane…</div>
-            : liste.length === 0 ? <div className="muted" style={{ padding: 8 }}>Aucun client dont le nom commence par « {q.trim()} ». Essayez le SIRET, ou le nom exact tel qu’écrit dans Pennylane.</div>
+            : liste.length === 0 ? <div className="muted" style={{ padding: 8 }}>Aucun client trouvé pour « {q.trim()} ».</div>
               : liste.map((c) => (
                 <button key={c.id} type="button" className="btn btn-ghost btn-sm" style={{ display: 'block', width: '100%', textAlign: 'left', height: 'auto', padding: '6px 8px' }}
                         onMouseDown={() => onChoisi(c)}>
@@ -56,6 +71,10 @@ function ClientPennylane({ bat, onChoisi }) {
                   <div className="muted" style={{ fontSize: '.75rem' }}>{[c.siret && `SIRET ${c.siret}`, c.cp, c.ville].filter(Boolean).join(' · ')}</div>
                 </button>
               ))}
+          <div style={{ borderTop: '1px solid #eee', marginTop: 4, padding: '6px 8px', fontSize: '.75rem' }} className="muted">
+            {sync || (copie ? <>Recherche dans {copie} clients copiés · <a href="#" onMouseDown={(e) => { e.preventDefault(); copier(); }}>actualiser la copie</a></>
+              : <>Pour trouver un nom qui <em>contient</em> le texte (ex. « E-PROJECTEAM ») : <a href="#" onMouseDown={(e) => { e.preventDefault(); copier(); }}>copier la liste des clients Pennylane</a> (une fois, ~1 min)</>)}
+          </div>
         </div>
       )}
     </div>

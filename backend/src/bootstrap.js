@@ -84,6 +84,7 @@ export async function ensureSchema() {
     await prisma.$executeRawUnsafe('ALTER TABLE "BatCommande" ADD COLUMN IF NOT EXISTS "quantite" INTEGER NOT NULL DEFAULT 0');
     await prisma.$executeRawUnsafe('ALTER TABLE "BatCommande" ADD COLUMN IF NOT EXISTS "visuels" TEXT');
     await prisma.$executeRawUnsafe('ALTER TABLE "BatCommande" ADD COLUMN IF NOT EXISTS "nominatif" BOOLEAN NOT NULL DEFAULT false');
+    await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "ClientPennylane" ("id" TEXT PRIMARY KEY, "nom" TEXT NOT NULL, "siret" TEXT, "ville" TEXT, "cp" TEXT, "majLe" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)');
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "Modele" (
       "id" SERIAL NOT NULL,
       "reference" TEXT NOT NULL,
