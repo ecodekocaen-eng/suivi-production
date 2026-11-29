@@ -352,6 +352,7 @@ model ArObjetrama {
   message     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  lienNeutre  String?  @unique // lien « aperçu neutre » (sans marque, prix ni validation) que le client peut transmettre
 }
 
 // BAT client MY SUBLI (tous clients hors OBJETRAMA), onglet « BAT clients » : la commande
@@ -383,6 +384,7 @@ model BatCommande {
   arMontantHt           Float?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+  lienNeutre  String?  @unique // lien « aperçu neutre » (sans marque, prix ni validation) que le client peut transmettre
 }
 
 // Copie locale des clients Pennylane (nom, SIRET, ville) pour chercher « contient »

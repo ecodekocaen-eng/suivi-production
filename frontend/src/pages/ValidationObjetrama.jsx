@@ -64,6 +64,11 @@ const CSS = `
 .vb-bandeau{border-radius:14px;padding:16px 18px;margin-bottom:18px;font-size:15px}
 .vb-bandeau.ok{background:#e7f5ee;color:#0b5a40}
 .vb-bandeau.modif{background:#fff3e6;color:#8a4000}
+.vb-telecharger{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:12px;font-size:14px;align-items:center}
+.vb-telecharger span{color:var(--doux)}
+.vb-partage{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;padding:12px 14px;border:1px dashed var(--ligne);border-radius:12px;font-size:14px}
+.vb-partage span{color:var(--doux);font-size:13px}
+.vb-lien-neutre{font-size:12px;color:var(--doux);word-break:break-all;margin:6px 0 0}
 .vb-pied{text-align:center;color:var(--doux);font-size:12px;margin-top:28px}
 @media(max-width:640px){.vb h1{font-size:24px}.vb-carte{padding:18px}.vb-vue{height:60vh}}
 `;
@@ -75,6 +80,17 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
   const [erreur, setErreur] = useState('');
   const [onglet, setOnglet] = useState(null);
   const [visuel, setVisuel] = useState(0);
+  const [lienNeutre, setLienNeutre] = useState('');
+  const partager = async () => {
+    try {
+      const r = await fetch(`${apiBase}/${jeton}/neutre`, { method: 'POST' });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Lien indisponible');
+      const url = `${window.location.origin}${j.chemin}`;
+      setLienNeutre(url);
+      try { await navigator.clipboard.writeText(url); } catch { /* lien affiché sous le bouton */ }
+    } catch (e) { alert(e.message); }
+  };
   const [nom, setNom] = useState('');
   const [accord, setAccord] = useState(false);
   const [modif, setModif] = useState(false);
@@ -83,7 +99,7 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
   const [erreurForm, setErreurForm] = useState('');
 
   useEffect(() => {
-    document.title = 'Validation de BAT · MY SUBLI';
+    document.title = apiBase.includes('apercu') ? 'Aperçu de BAT' : 'Validation de BAT · MY SUBLI';
     const m = document.createElement('meta'); m.name = 'robots'; m.content = 'noindex'; document.head.appendChild(m);
     appel(apiBase, jeton).then((x) => { setD(x); setOnglet((['video', 'bat3d', 'impression'].find((t) => x.pieces.some((p) => p.type === t)))); }).catch((e) => setErreur(e.message));
     return () => m.remove();
@@ -98,10 +114,12 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
     } catch (e) { setErreurForm(e.message); } finally { setEnvoi(false); }
   };
 
-  if (erreur) return <div className="vb"><style>{CSS}</style><div className="vb-wrap"><div className="vb-top"><div className="vb-marque"><img src={logoMySubli} alt="MY SUBLI" /></div></div><div className="vb-carte">{erreur}</div></div></div>;
-  if (!d) return <div className="vb"><style>{CSS}</style><div className="vb-wrap"><div className="vb-top"><div className="vb-marque"><img src={logoMySubli} alt="MY SUBLI" /></div></div><p className="vb-sous">Chargement…</p></div></div>;
+  const entete = apiBase.includes('apercu') ? <div style={{ height: 32 }} /> : <div className="vb-top"><div className="vb-marque"><img src={logoMySubli} alt="MY SUBLI" /></div></div>;
+  if (erreur) return <div className="vb"><style>{CSS}</style><div className="vb-wrap">{entete}<div className="vb-carte">{erreur}</div></div></div>;
+  if (!d) return <div className="vb"><style>{CSS}</style><div className="vb-wrap">{entete}<p className="vb-sous">Chargement…</p></div></div>;
 
-  const v = d.validation;
+  const neutre = !!d.neutre; // aperçu transmis au client final : ni marque, ni prix, ni validation
+  const v = d.validation || { statut: 'EN_ATTENTE' };
   const valide = v.statut === 'VALIDE';
   const multi = (d.visuels || []).length > 1;
   const piecesVues = d.visuels?.length ? (d.visuels[visuel]?.pieces || []) : d.pieces;
@@ -112,16 +130,27 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
     <div className="vb">
       <style>{CSS}</style>
       <div className="vb-wrap">
-        <div className="vb-top">
-          <div className="vb-marque"><img src={logoMySubli} alt="MY SUBLI" /><span>Impression par sublimation</span></div>
-          <div className="vb-ref">Commande {d.numero}{d.refObj ? <><br />Réf. {d.refObj}</> : null}</div>
-        </div>
+        {!neutre && (
+          <div className="vb-top">
+            <div className="vb-marque"><img src={logoMySubli} alt="MY SUBLI" /><span>Impression par sublimation</span></div>
+            <div className="vb-ref">Commande {d.numero}{d.refObj ? <><br />Réf. {d.refObj}</> : null}</div>
+          </div>
+        )}
 
-        <h1>{d.ar ? 'Validation de votre BAT et de l’AR de commande' : 'Validation de votre BAT'}</h1>
-        <p className="vb-sous">{d.clientFinal}{d.quantite ? ` · ${d.quantite} mug${d.quantite > 1 ? 's' : ''}` : ''}. Vérifiez le visuel et la commande, puis validez pour lancer la production.</p>
+        {neutre ? (
+          <>
+            <h1 style={{ marginTop: 32 }}>Aperçu de votre BAT</h1>
+            <p className="vb-sous">{d.quantite ? `${d.quantite} mug${d.quantite > 1 ? 's' : ''} personnalisé${d.quantite > 1 ? 's' : ''}. ` : ''}Vérifiez le visuel : vidéo 3D, 6 vues du mug et fichier d’impression.</p>
+          </>
+        ) : (
+          <>
+            <h1>{d.ar ? 'Validation de votre BAT et de l’AR de commande' : 'Validation de votre BAT'}</h1>
+            <p className="vb-sous">{d.clientFinal}{d.quantite ? ` · ${d.quantite} mug${d.quantite > 1 ? 's' : ''}` : ''}. Vérifiez le visuel et la commande, puis validez pour lancer la production.</p>
+          </>
+        )}
 
-        {valide && <div className="vb-bandeau ok">✓ {d.ar ? 'BAT et AR validés' : 'BAT validé'} par <strong>{v.par}</strong> le {heure(v.le)}. Merci, la production est lancée.</div>}
-        {v.statut === 'MODIFS' && <div className="vb-bandeau modif">Demande de modification envoyée par <strong>{v.par}</strong> le {heure(v.le)} : « {v.commentaire} ». Nous revenons vers vous avec un BAT corrigé.</div>}
+        {!neutre && valide && <div className="vb-bandeau ok">✓ {d.ar ? 'BAT et AR validés' : 'BAT validé'} par <strong>{v.par}</strong> le {heure(v.le)}. Merci, la production est lancée.</div>}
+        {!neutre && v.statut === 'MODIFS' && <div className="vb-bandeau modif">Demande de modification envoyée par <strong>{v.par}</strong> le {heure(v.le)} : « {v.commentaire} ». Nous revenons vers vous avec un BAT corrigé.</div>}
 
         <section className="vb-carte">
           <h2 className="vb-etape"><b>1</b>Le BAT</h2>
@@ -153,6 +182,19 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
                   </div>
                 </>
               )}
+              <div className="vb-telecharger">
+                <span>Télécharger :</span>
+                {piecesVues.map((p) => (
+                  <a key={p.i} href={urlPiece(p, true)}>{{ video: 'Vidéo 3D (MP4)', bat3d: 'BAT 3D – 6 vues (PDF)', impression: 'Fichier d’impression (PDF)' }[p.type] || p.nom}</a>
+                ))}
+              </div>
+              {!neutre && (
+                <div className="vb-partage">
+                  <div><strong>Transmettre à votre client</strong><br /><span>Un lien d’aperçu neutre : mêmes visuels, sans notre nom ni logo, sans prix ni validation.</span></div>
+                  <button type="button" className="vb-btn sec" onClick={partager}>{lienNeutre ? 'Lien copié ✓' : 'Copier le lien neutre'}</button>
+                </div>
+              )}
+              {!neutre && lienNeutre && <p className="vb-lien-neutre">{lienNeutre}</p>}
               <div className="vb-infos">
                 <div>Quantité<strong>{d.quantite}</strong></div>
                 {d.marquage && <div>Taille de marquage<strong>{d.marquage}</strong></div>}
@@ -162,7 +204,7 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
           )}
         </section>
 
-        {d.ar && (
+        {!neutre && d.ar && (
         <section className="vb-carte">
           <h2 className="vb-etape"><b>2</b>L’AR de commande{d.ar.numero ? <span style={{ color: 'var(--doux)', fontSize: 14, fontWeight: 400 }}>· {d.ar.numero}</span> : null}</h2>
           <table>
@@ -188,7 +230,7 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
         </section>
         )}
 
-        {!valide && (
+        {!neutre && !valide && (
           <section className="vb-carte">
             <h2 className="vb-etape"><b>{d.ar ? 3 : 2}</b>Votre validation</h2>
             <label htmlFor="vb-nom">Votre nom</label>
@@ -216,7 +258,7 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
           </section>
         )}
 
-        <p className="vb-pied">MY SUBLI · Les couleurs à l’écran peuvent légèrement différer du rendu imprimé.</p>
+        <p className="vb-pied">{neutre ? '' : 'MY SUBLI · '}Les couleurs à l’écran peuvent légèrement différer du rendu imprimé.</p>
       </div>
     </div>
   );
