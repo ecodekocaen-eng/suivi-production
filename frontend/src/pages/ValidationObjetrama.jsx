@@ -5,14 +5,15 @@
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import logoMySubli from '../assets/mysubli-logo.png';
 
 const eur = (n) => (Number(n) || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const date = (s) => (s ? new Date(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const heure = (s) => (s ? new Date(s).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : '');
 const ONGLETS = { video: 'Vidéo 3D', bat3d: 'Rendu 3D (6 vues)', impression: 'Fichier d’impression' };
 
-async function appel(chemin, corps) {
-  const r = await fetch(`/api/public/validation/${chemin}`, corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {});
+async function appel(base, chemin, corps) {
+  const r = await fetch(`${base}/${chemin}`, corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `Erreur ${r.status}`);
   return d;
@@ -24,8 +25,9 @@ const CSS = `
 .vb *{box-sizing:border-box}
 .vb-wrap{max-width:1040px;margin:0 auto}
 .vb-top{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
-.vb-marque{font-weight:800;letter-spacing:.14em;font-size:15px}
-.vb-marque span{font-weight:400;color:var(--doux);letter-spacing:.02em;margin-left:10px;font-size:13px}
+.vb-marque{display:flex;align-items:center;gap:12px}
+.vb-marque img{height:34px;width:auto;display:block}
+.vb-marque span{color:var(--doux);font-size:13px}
 .vb-ref{color:var(--doux);font-size:13px;text-align:right}
 .vb h1{font-size:30px;line-height:1.15;margin:18px 0 6px;letter-spacing:-.01em}
 .vb-sous{color:var(--doux);margin:0 0 24px}
@@ -66,7 +68,8 @@ const CSS = `
 @media(max-width:640px){.vb h1{font-size:24px}.vb-carte{padding:18px}.vb-vue{height:60vh}}
 `;
 
-export default function ValidationObjetrama() {
+// apiBase : /api/public/validation (OBJETRAMA) ou /api/public/bat (autres clients, commandes saisies à la main).
+export default function ValidationObjetrama({ apiBase = '/api/public/validation' }) {
   const { jeton } = useParams();
   const [d, setD] = useState(null);
   const [erreur, setErreur] = useState('');
@@ -81,40 +84,40 @@ export default function ValidationObjetrama() {
   useEffect(() => {
     document.title = 'Validation de BAT · MY SUBLI';
     const m = document.createElement('meta'); m.name = 'robots'; m.content = 'noindex'; document.head.appendChild(m);
-    appel(jeton).then((x) => { setD(x); setOnglet((['video', 'bat3d', 'impression'].find((t) => x.pieces.some((p) => p.type === t)))); }).catch((e) => setErreur(e.message));
+    appel(apiBase, jeton).then((x) => { setD(x); setOnglet((['video', 'bat3d', 'impression'].find((t) => x.pieces.some((p) => p.type === t)))); }).catch((e) => setErreur(e.message));
     return () => m.remove();
-  }, [jeton]);
+  }, [jeton, apiBase]);
 
   const decider = async (decision) => {
     setErreurForm(''); setEnvoi(true);
     try {
-      const r = await appel(`${jeton}/decision`, { decision, nom, commentaire, accord });
+      const r = await appel(apiBase, `${jeton}/decision`, { decision, nom, commentaire, accord });
       setD((x) => ({ ...x, validation: r.validation }));
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { setErreurForm(e.message); } finally { setEnvoi(false); }
   };
 
-  if (erreur) return <div className="vb"><style>{CSS}</style><div className="vb-wrap"><div className="vb-top"><div className="vb-marque">MY SUBLI</div></div><div className="vb-carte">{erreur}</div></div></div>;
-  if (!d) return <div className="vb"><style>{CSS}</style><div className="vb-wrap"><div className="vb-top"><div className="vb-marque">MY SUBLI</div></div><p className="vb-sous">Chargement…</p></div></div>;
+  if (erreur) return <div className="vb"><style>{CSS}</style><div className="vb-wrap"><div className="vb-top"><div className="vb-marque"><img src={logoMySubli} alt="MY SUBLI" /></div></div><div className="vb-carte">{erreur}</div></div></div>;
+  if (!d) return <div className="vb"><style>{CSS}</style><div className="vb-wrap"><div className="vb-top"><div className="vb-marque"><img src={logoMySubli} alt="MY SUBLI" /></div></div><p className="vb-sous">Chargement…</p></div></div>;
 
   const v = d.validation;
   const valide = v.statut === 'VALIDE';
   const pieceVue = d.pieces.find((p) => p.type === onglet);
-  const urlPiece = (p, dl) => `/api/public/validation/${jeton}/pieces/${p.i}${dl ? '?telecharger=1' : ''}`;
+  const urlPiece = (p, dl) => `${apiBase}/${jeton}/pieces/${p.i}${dl ? '?telecharger=1' : ''}`;
 
   return (
     <div className="vb">
       <style>{CSS}</style>
       <div className="vb-wrap">
         <div className="vb-top">
-          <div className="vb-marque">MY SUBLI<span>Impression par sublimation</span></div>
+          <div className="vb-marque"><img src={logoMySubli} alt="MY SUBLI" /><span>Impression par sublimation</span></div>
           <div className="vb-ref">Commande {d.numero}{d.refObj ? <><br />Réf. {d.refObj}</> : null}</div>
         </div>
 
-        <h1>Validation de votre BAT et de l’AR de commande</h1>
-        <p className="vb-sous">{d.clientFinal} · {d.quantite} mug{d.quantite > 1 ? 's' : ''}. Vérifiez le visuel et la commande, puis validez pour lancer la production.</p>
+        <h1>{d.ar ? 'Validation de votre BAT et de l’AR de commande' : 'Validation de votre BAT'}</h1>
+        <p className="vb-sous">{d.clientFinal}{d.quantite ? ` · ${d.quantite} mug${d.quantite > 1 ? 's' : ''}` : ''}. Vérifiez le visuel et la commande, puis validez pour lancer la production.</p>
 
-        {valide && <div className="vb-bandeau ok">✓ BAT et AR validés par <strong>{v.par}</strong> le {heure(v.le)}. Merci, la production est lancée.</div>}
+        {valide && <div className="vb-bandeau ok">✓ {d.ar ? 'BAT et AR validés' : 'BAT validé'} par <strong>{v.par}</strong> le {heure(v.le)}. Merci, la production est lancée.</div>}
         {v.statut === 'MODIFS' && <div className="vb-bandeau modif">Demande de modification envoyée par <strong>{v.par}</strong> le {heure(v.le)} : « {v.commentaire} ». Nous revenons vers vous avec un BAT corrigé.</div>}
 
         <section className="vb-carte">
@@ -148,6 +151,7 @@ export default function ValidationObjetrama() {
           )}
         </section>
 
+        {d.ar && (
         <section className="vb-carte">
           <h2 className="vb-etape"><b>2</b>L’AR de commande{d.ar.numero ? <span style={{ color: 'var(--doux)', fontSize: 14, fontWeight: 400 }}>· {d.ar.numero}</span> : null}</h2>
           <table>
@@ -171,18 +175,19 @@ export default function ValidationObjetrama() {
             {d.ar.pdf && <a href={d.ar.pdf} target="_blank" rel="noreferrer">Télécharger l’AR (PDF)</a>}
           </div>
         </section>
+        )}
 
         {!valide && (
           <section className="vb-carte">
-            <h2 className="vb-etape"><b>3</b>Votre validation</h2>
+            <h2 className="vb-etape"><b>{d.ar ? 3 : 2}</b>Votre validation</h2>
             <label htmlFor="vb-nom">Votre nom</label>
             <input id="vb-nom" type="text" value={nom} onChange={(e) => setNom(e.target.value)} autoComplete="name" placeholder="Prénom Nom" />
             {!modif ? (
               <>
                 <label className="vb-case"><input type="checkbox" checked={accord} onChange={(e) => setAccord(e.target.checked)} />
-                  J’ai vérifié le BAT (textes, orthographe, couleurs, position du marquage) et j’accepte l’AR de commande ci-dessus. Je donne mon accord pour lancer la production.</label>
+                  J’ai vérifié le BAT (textes, orthographe, couleurs, position du marquage){d.ar ? ' et j’accepte l’AR de commande ci-dessus' : ''}. Je donne mon accord pour lancer la production.</label>
                 <div className="vb-actions">
-                  <button type="button" className="vb-btn ok" disabled={envoi || !accord || nom.trim().length < 2} onClick={() => decider('VALIDE')}>{envoi ? 'Envoi…' : 'Valider le BAT et l’AR'}</button>
+                  <button type="button" className="vb-btn ok" disabled={envoi || !accord || nom.trim().length < 2} onClick={() => decider('VALIDE')}>{envoi ? 'Envoi…' : d.ar ? 'Valider le BAT et l’AR' : 'Valider le BAT'}</button>
                   <button type="button" className="vb-btn sec" disabled={envoi} onClick={() => setModif(true)}>Demander une modification</button>
                 </div>
               </>

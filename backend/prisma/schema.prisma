@@ -352,3 +352,30 @@ model ArObjetrama {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
+
+// BAT client MY SUBLI pour une commande saisie à la main (tous clients hors OBJETRAMA) :
+// maquette (gabarit, BAT 3D, vidéo), lien de validation, AR Pennylane facultatif.
+model BatCommande {
+  id                    Int       @id @default(autoincrement())
+  commandeId            Int       @unique
+  mug                   String    @default("blanc") // blanc | mat | bicolore
+  couleur               String?   // bicolore : couleur intérieur + anse (#hex)
+  couleurNom            String?
+  position              String    @default("centre") // centre | gauche | droite
+  pieces                String?   // JSON [{type, nom, key, taille, contentType, fichierId}]
+  lienJeton             String?   @unique
+  validation            String?   // EN_ATTENTE | VALIDE | MODIFS
+  validationPar         String?
+  validationLe          DateTime?
+  validationCommentaire String?
+  validationIp          String?
+  plClientId            String?
+  plClientNom           String?
+  plClientSiret         String?
+  arId                  String?
+  arNumero              String?
+  arUrl                 String?
+  arMontantHt           Float?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}

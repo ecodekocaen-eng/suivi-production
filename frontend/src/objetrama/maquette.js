@@ -59,7 +59,7 @@ async function fichierImpression({ PDFLib, fichier, position, marquageW }) {
 }
 
 // ── 2 et 3. Rendu 3D (identique à bat3d.html) ────────────────
-function scene3d(THREE, { image, largeur, hauteur, u, mat }) {
+function scene3d(THREE, { image, largeur, hauteur, u, mat, couleurs = {} }) {
   const lin = (c) => new THREE.Color(c).convertSRGBToLinear();
   const rad = (d) => (d * Math.PI) / 180;
   const cv = document.createElement('canvas');
@@ -75,7 +75,7 @@ function scene3d(THREE, { image, largeur, hauteur, u, mat }) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x888070, 0.35));
   const FINI = mat ? { roughness: 0.9, metalness: 0, clearcoat: 0, envMapIntensity: 0.36 } : { roughness: 0.3, metalness: 0, clearcoat: 0.55, clearcoatRoughness: 0.05, envMapIntensity: 0.6 };
   const ceramic = (c) => new THREE.MeshPhysicalMaterial({ color: lin(c), ...FINI });
-  const mBody = ceramic('#ffffff'), mInner = ceramic('#ffffff'), mHandle = ceramic('#ffffff');
+  const mBody = ceramic(couleurs.corps || '#ffffff'), mInner = ceramic(couleurs.interieur || '#ffffff'), mHandle = ceramic(couleurs.anse || '#ffffff');
   const r = 4.1, h = 9.6, w = 0.32, y0 = 0.26, y1 = h - 0.1;
   const tcv = document.createElement('canvas'), TW = 4096, TH = Math.round((TW * (y1 - y0)) / (2 * Math.PI * r)); tcv.width = TW; tcv.height = TH;
   const C = 2 * Math.PI * r * 10, wpx = (TW * largeur) / C, hpx = (TH * hauteur) / ((y1 - y0) * 10), cy = (TH * (y1 - h / 2)) / (y1 - y0);
@@ -144,7 +144,7 @@ async function videoMp4(Mux, s, u, onProgres) {
 }
 
 // Point d'entrée : renvoie { impression, bat3d, video?, alertes }.
-export async function fabriquerMaquette({ fichier, mat = false, position = 'centre', marquageW = null, onEtape = () => {} }) {
+export async function fabriquerMaquette({ fichier, mat = false, couleurs = {}, position = 'centre', marquageW = null, onEtape = () => {} }) {
   onEtape('Chargement des outils…');
   const [THREE, PDFLib, Mux] = await Promise.all([
     import('../vendor/three-r128.module.js'), import('../vendor/pdf-lib.esm.js'), import('../vendor/mp4-muxer.mjs'),
@@ -153,7 +153,7 @@ export async function fabriquerMaquette({ fichier, mat = false, position = 'cent
   const imp = await fichierImpression({ PDFLib, fichier, position, marquageW });
   onEtape('Rendu du mug en 3D…');
   const image = await createImageBitmap(await vignette(fichier, 3000));
-  const s = scene3d(THREE, { image, largeur: imp.largeur, hauteur: imp.hauteur, u: imp.u, mat });
+  const s = scene3d(THREE, { image, largeur: imp.largeur, hauteur: imp.hauteur, u: imp.u, mat, couleurs });
   try {
     const bat3d = await bat3dPdf(PDFLib, s);
     let video = null;

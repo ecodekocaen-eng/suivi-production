@@ -70,6 +70,14 @@ export async function ensureSchema() {
     await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "commandeId" INTEGER');
     await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "sortieSouhaitee" TEXT');
     await prisma.$executeRawUnsafe('ALTER TABLE "ArObjetrama" ADD COLUMN IF NOT EXISTS "aRefaire" TEXT');
+    await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "BatCommande" (
+      "id" SERIAL PRIMARY KEY, "commandeId" INTEGER NOT NULL, "mug" TEXT NOT NULL DEFAULT 'blanc', "couleur" TEXT, "couleurNom" TEXT,
+      "position" TEXT NOT NULL DEFAULT 'centre', "pieces" TEXT, "lienJeton" TEXT, "validation" TEXT, "validationPar" TEXT,
+      "validationLe" TIMESTAMP(3), "validationCommentaire" TEXT, "validationIp" TEXT, "plClientId" TEXT, "plClientNom" TEXT,
+      "plClientSiret" TEXT, "arId" TEXT, "arNumero" TEXT, "arUrl" TEXT, "arMontantHt" DOUBLE PRECISION,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+    await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "BatCommande_commandeId_key" ON "BatCommande"("commandeId")');
+    await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "BatCommande_lienJeton_key" ON "BatCommande"("lienJeton")');
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "Modele" (
       "id" SERIAL NOT NULL,
       "reference" TEXT NOT NULL,

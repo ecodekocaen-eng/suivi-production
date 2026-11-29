@@ -35,6 +35,7 @@ import printJobsRoutes from './routes/printJobs.routes.js';
 import pennylaneRoutes from './routes/pennylane.routes.js';
 import objetramaRoutes, { agentObjetramaRoutes } from './routes/objetrama.routes.js';
 import validationObjetramaRoutes from './routes/validationObjetrama.routes.js';
+import batRoutes, { batPublicRoutes } from './routes/bat.routes.js';
 
 export function createApp() {
   const app = express();
@@ -74,6 +75,8 @@ export function createApp() {
   app.use('/api/objetrama', objetramaRoutes);
   app.use('/api/agent-objetrama', agentObjetramaRoutes);
   app.use('/api/public/validation', validationObjetramaRoutes);
+  app.use('/api/bat', batRoutes);
+  app.use('/api/public/bat', batPublicRoutes);
   app.use('/api/cron', cronRoutes);
   // Sous-routes fichiers (déclarées avant pour le préfixe plus spécifique).
   app.use('/api/commandes/:id/fichiers', fichiersRoutes);

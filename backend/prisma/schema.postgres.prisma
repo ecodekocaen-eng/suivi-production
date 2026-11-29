@@ -344,3 +344,27 @@ model ArObjetrama {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
+model BatCommande {
+  id                    Int       @id @default(autoincrement())
+  commandeId            Int       @unique
+  mug                   String    @default("blanc") // blanc | mat | bicolore
+  couleur               String?   // bicolore : couleur intérieur + anse (#hex)
+  couleurNom            String?
+  position              String    @default("centre") // centre | gauche | droite
+  pieces                String?   // JSON [{type, nom, key, taille, contentType, fichierId}]
+  lienJeton             String?   @unique
+  validation            String?   // EN_ATTENTE | VALIDE | MODIFS
+  validationPar         String?
+  validationLe          DateTime?
+  validationCommentaire String?
+  validationIp          String?
+  plClientId            String?
+  plClientNom           String?
+  plClientSiret         String?
+  arId                  String?
+  arNumero              String?
+  arUrl                 String?
+  arMontantHt           Float?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}

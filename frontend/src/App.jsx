@@ -188,6 +188,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/validation/:jeton" element={<ValidationObjetrama />} />
+      <Route path="/bat/:jeton" element={<ValidationObjetrama apiBase="/api/public/bat" />} />
       <Route path="/" element={<Protected wide><Dashboard /></Protected>} />
       <Route path="/commandes/:id" element={<Protected><CommandeDetail /></Protected>} />
       <Route path="/impression" element={<Protected><Impression /></Protected>} />
