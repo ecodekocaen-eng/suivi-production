@@ -20,6 +20,7 @@ import { buildData } from './commandes.controller.js';
 import { lienLecture } from './objetrama.controller.js';
 
 const TYPES = ['video', 'bat3d', 'impression'];
+export const PRIX_NOMINATIF = 0.65; // personnalisation nominative, par mug
 const MIME = { pdf: 'application/pdf', mp4: 'video/mp4' };
 const MUGS = { blanc: 'MUG BLANC AVEC BOITE', mat: 'MUG BLANC MAT', bicolore: 'MUG BICOLORE' };
 const lire = (s, d) => { try { return JSON.parse(s || ''); } catch { return d; } };
@@ -33,7 +34,7 @@ const texte = (d) => { try { return JSON.parse(d).map((p) => (p.children || []).
 // Anciens BAT (un seul visuel) : reconstitués depuis les colonnes d'origine.
 function visuelsDe(b) {
   const v = lire(b.visuels, null);
-  if (Array.isArray(v) && v.length) return v;
+  if (Array.isArray(v)) return v;
   return [{ id: 'v1', nom: '', quantite: b.quantite || 0, mug: b.mug || 'blanc', couleur: b.couleur, couleurNom: b.couleurNom, position: b.position || 'centre', prixVente: null, pieces: lire(b.pieces, []) }];
 }
 const totalQte = (vs) => vs.reduce((t, v) => t + (Number(v.quantite) || 0), 0);
@@ -80,9 +81,12 @@ export async function creerCommandeDepuisBat(batId, user, raison) {
   if (!sortie || (d && d < new Date(new Date().toISOString().slice(0, 10)))) sortie = frDate(plusJoursOuvres(new Date(), 10));
   const nomVisuel = (v, k) => v.nom || (vs.length > 1 ? `${form.nom || form.client || 'Visuel'} ${k + 1}` : (form.nom || form.client || 'BAT'));
   const types = [...new Set(vs.map((v) => MUGS[v.mug] || MUGS.blanc))];
-  const data = buildData({ ...form, reference: form.reference || null, quantite: totalQte(vs), typeMug: types.length === 1 ? types[0] : 'Multi', statut: 'En attente',
+  // Prix client par mug : celui de la commande (ou du 1er visuel), + personnalisation nominative cochée.
+  const base = prixNum(form.prixVente) ?? vs.find((v) => v.prixVente != null)?.prixVente ?? null;
+  const prixVente = base == null ? '' : String(Math.round((base + (bat.nominatif ? PRIX_NOMINATIF : 0)) * 10000) / 10000);
+  const data = buildData({ ...form, prixVente, reference: form.reference || null, quantite: totalQte(vs), typeMug: types.length === 1 ? types[0] : 'Multi', statut: 'En attente',
     designation: vs.length > 1 ? `Multi visuels (${vs.length})` : (form.nom || form.client), dateSortieTexte: sortie, dateCommande: form.dateCommande || new Date().toISOString().slice(0, 10),
-    notes: [form.notes, bat.validationPar ? `BAT validé par ${bat.validationPar} le ${frDate(bat.validationLe || new Date())}` : null,
+    notes: [form.notes, bat.nominatif ? `Nominatif : +${String(PRIX_NOMINATIF).replace('.', ',')} € par mug` : null, bat.validationPar ? `BAT validé par ${bat.validationPar} le ${frDate(bat.validationLe || new Date())}` : null,
       bat.arNumero ? `AR Pennylane ${bat.arNumero}` : null].filter(Boolean).join('\n') || null });
   data.batEnAttente = false;
   const lignes = vs.map((v, k) => ({ typeMug: MUGS[v.mug] || MUGS.blanc, quantite: Number(v.quantite) || 0, visuel: nomVisuel(v, k),
@@ -139,7 +143,7 @@ async function ecrire(req, res, b) {
   }
   if (corps.quantite !== undefined) data.quantite = Math.max(0, parseInt(corps.quantite, 10) || 0);
   if (corps.visuels !== undefined) {
-    if (!Array.isArray(corps.visuels) || corps.visuels.length > 40) return res.status(400).json({ error: 'Visuels invalides.' });
+    if (!Array.isArray(corps.visuels) || corps.visuels.length > 400) return res.status(400).json({ error: 'Visuels invalides.' });
     const avant = new Map((b ? visuelsDe(b) : []).map((v) => [v.id, v]));
     const vs = [];
     for (const x of corps.visuels) {
@@ -165,6 +169,7 @@ async function ecrire(req, res, b) {
   if (corps.couleur !== undefined) data.couleur = /^#[0-9a-f]{6}$/i.test(corps.couleur || '') ? corps.couleur : null;
   if (corps.couleurNom !== undefined) data.couleurNom = String(corps.couleurNom || '').slice(0, 40) || null;
   if (corps.position !== undefined) { if (!['centre', 'gauche', 'droite'].includes(corps.position)) return res.status(400).json({ error: 'Position inconnue.' }); data.position = corps.position; }
+  if (corps.nominatif !== undefined) data.nominatif = !!corps.nominatif;
   for (const k of ['plClientId', 'plClientNom', 'plClientSiret']) if (corps[k] !== undefined) data[k] = corps[k] ? String(corps[k]).slice(0, 200) : null;
   const r = b ? await prisma.batCommande.update({ where: { id: b.id }, data }) : await prisma.batCommande.create({ data });
   res.json({ bat: vue(r) });
@@ -172,7 +177,7 @@ async function ecrire(req, res, b) {
 export async function creer(req, res) { return ecrire(req, res, null); }
 export async function enregistrer(req, res) {
   const b = await batOu404(req, res); if (!b) return;
-  if ((req.body?.form !== undefined || req.body?.quantite !== undefined || req.body?.visuels !== undefined) && verrou(b, res)) return;
+  if ((req.body?.form !== undefined || req.body?.quantite !== undefined || req.body?.visuels !== undefined || req.body?.nominatif !== undefined) && verrou(b, res)) return;
   return ecrire(req, res, b);
 }
 export async function supprimer(req, res) {
@@ -265,9 +270,19 @@ const descMug = (v, titre) => riche(
 
 function construire(bat, { port = true } = {}) {
   const f = infos(bat); const vs = visuelsDe(bat); const q = totalQte(vs);
-  const lignes = vs.map((v, k) => ({ product_id: PL_OBJETRAMA.produitMug, quantity: Number(v.quantite) || 0,
-    raw_currency_unit_price: String(v.prixVente ?? prixNum(f.prixVente) ?? 0), unit: 'piece', vat_rate: PL_OBJETRAMA.tva,
-    description: descMug(v, vs.length > 1 ? `Visuel ${k + 1}${v.nom ? ` : ${v.nom}` : ''}` : null) }));
+  // Visuels regroupés par mug + prix (une ligne d'AR par groupe, pas une par prénom en nominatif).
+  const groupes = new Map();
+  for (const v of vs) {
+    const pu = v.prixVente ?? prixNum(f.prixVente) ?? 0;
+    const cle = `${v.mug}|${v.couleur || ''}|${pu}`;
+    const g = groupes.get(cle) || { v, pu, q: 0, noms: [] };
+    g.q += Number(v.quantite) || 0; if (v.nom) g.noms.push(v.nom);
+    groupes.set(cle, g);
+  }
+  const lignes = [...groupes.values()].filter((g) => g.q > 0).map((g) => ({ product_id: PL_OBJETRAMA.produitMug, quantity: g.q,
+    raw_currency_unit_price: String(g.pu), unit: 'piece', vat_rate: PL_OBJETRAMA.tva,
+    description: descMug(g.v, vs.length > 1 ? (bat.nominatif ? `${g.noms.length} prénoms / visuels` : g.noms.length && g.noms.length <= 6 ? `Visuels : ${g.noms.join(', ')}` : `${g.noms.length} visuels`) : null) }));
+  if (bat.nominatif) lignes.push({ product_id: PL_OBJETRAMA.produitPerso, quantity: q, raw_currency_unit_price: String(PRIX_NOMINATIF), unit: 'piece', vat_rate: PL_OBJETRAMA.tva });
   if (port) {
     const fp = fraisDePort(q);
     lignes.unshift({ product_id: PL_OBJETRAMA.produitPort, quantity: 1, raw_currency_unit_price: String(fp), unit: 'piece', vat_rate: PL_OBJETRAMA.tva, ...(fp === 0 ? { label: 'Franco de port' } : {}) });
@@ -285,7 +300,7 @@ function construire(bat, { port = true } = {}) {
 export async function apercuAR(req, res) {
   const b = await batOu404(req, res); if (!b) return;
   const { corps, montantHt } = construire(b, { port: req.query.port !== '0' });
-  res.json({ montantHt, lignes: corps.invoice_lines.map((l) => ({ libelle: l.label || ({ [PL_OBJETRAMA.produitMug]: 'Mug', [PL_OBJETRAMA.produitPort]: 'Frais de port 1 point FRANCE' })[l.product_id], description: texte(l.description), quantite: l.quantity, pu: prix(l.raw_currency_unit_price) })) });
+  res.json({ montantHt, lignes: corps.invoice_lines.map((l) => ({ libelle: l.label || ({ [PL_OBJETRAMA.produitMug]: 'Mug', [PL_OBJETRAMA.produitPort]: 'Frais de port 1 point FRANCE', [PL_OBJETRAMA.produitPerso]: 'Personnalisation nominative' })[l.product_id], description: texte(l.description), quantite: l.quantity, pu: prix(l.raw_currency_unit_price) })) });
 }
 
 export async function creerAR(req, res) {
@@ -322,7 +337,7 @@ export async function publicVoir(req, res) {
   if (!ar && prixNum(f.prixVente) != null && bat.plClientId) {
     const { corps, montantHt } = construire(bat);
     ar = { numero: null, pdf: null, deadline: corps.deadline, totalHt: montantHt, tva: Math.round(montantHt * 20) / 100, totalTtc: Math.round(montantHt * 120) / 100,
-      lignes: corps.invoice_lines.map((l) => ({ libelle: l.label || (l.product_id === PL_OBJETRAMA.produitMug ? 'Mug' : 'Frais de port 1 point FRANCE'), description: texte(l.description), quantite: l.quantity, pu: prix(l.raw_currency_unit_price), total: prix(l.raw_currency_unit_price) * l.quantity })) };
+      lignes: corps.invoice_lines.map((l) => ({ libelle: l.label || ({ [PL_OBJETRAMA.produitMug]: 'Mug', [PL_OBJETRAMA.produitPort]: 'Frais de port 1 point FRANCE', [PL_OBJETRAMA.produitPerso]: 'Personnalisation nominative' })[l.product_id], description: texte(l.description), quantite: l.quantity, pu: prix(l.raw_currency_unit_price), total: prix(l.raw_currency_unit_price) * l.quantity })) };
   }
   res.json({
     numero: `BAT-${bat.id}`, refObj: null, clientFinal: f.nom ? `${f.client} · ${f.nom}` : f.client, quantite: totalQte(visuelsDe(bat)),

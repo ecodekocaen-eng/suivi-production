@@ -131,23 +131,58 @@ export default function BatClient({ batId, onClose, onChange }) {
     maj((await api.post(`/bat/${bat.id}/pieces/confirmer`, { visuel, type, nom })).bat);
   };
 
-  const fabriquer = async (v, k) => {
-    const fichier = fichiers[v.id];
-    if (!fichier) return;
-    setBusy(v.id);
+  // Fabrique la maquette d'un visuel (fichier d'impression ; 3D + vidéo si avec3d).
+  const fabriquerUn = async (v, k, fichier, avec3d = true, etiquette = '') => {
+    const { fabriquerMaquette } = await import('../objetrama/maquette.js');
+    const couleurs = v.mug === 'bicolore' && v.couleur ? { interieur: v.couleur, anse: v.couleur } : {};
+    const m = await fabriquerMaquette({ fichier, mat: v.mug === 'mat', couleurs, position: v.position || 'centre', avec3d, onEtape: (t) => setEtape(`${etiquette}${t}`) });
+    const base = `BAT${bat.id}-${k + 1}_${String(v.nom || f.client || '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}_${v.mug}${v.quantite ? `_x${v.quantite}` : ''}`;
+    setEtape(`${etiquette}envoi…`);
+    await envoyer(v.id, 'impression', `IMPRESSION_${base}.pdf`, m.impression);
+    if (m.bat3d) await envoyer(v.id, 'bat3d', `BAT3D_${base}.pdf`, m.bat3d);
+    if (m.video) await envoyer(v.id, 'video', `VIDEO3D_${base}.mp4`, m.video);
+    return m.alertes;
+  };
+
+  // Plusieurs fichiers d'un coup : un visuel par fichier (nom = nom du fichier), maquettes enchaînées.
+  // Au-delà de 10 fichiers (nominatif…), 3D et vidéo seulement sur les 3 premiers, en exemples.
+  const importer = async (liste) => {
+    const fichiersImportes = [...liste];
+    if (!fichiersImportes.length) return;
+    setBusy('import');
     try {
-      const { fabriquerMaquette } = await import('../objetrama/maquette.js');
-      const couleurs = v.mug === 'bicolore' && v.couleur ? { interieur: v.couleur, anse: v.couleur } : {};
-      const m = await fabriquerMaquette({ fichier, mat: v.mug === 'mat', couleurs, position: v.position || 'centre', onEtape: setEtape });
-      const base = `BAT${bat.id}-${k + 1}_${String(v.nom || f.client || '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30)}_${v.mug}${v.quantite ? `_x${v.quantite}` : ''}`;
-      setEtape('Envoi des fichiers…');
-      await envoyer(v.id, 'impression', `IMPRESSION_${base}.pdf`, m.impression);
-      await envoyer(v.id, 'bat3d', `BAT3D_${base}.pdf`, m.bat3d);
-      if (m.video) await envoyer(v.id, 'video', `VIDEO3D_${base}.mp4`, m.video);
-      setFichiers((x) => ({ ...x, [v.id]: null }));
-      toast.success(`Maquette du visuel ${k + 1} prête.${m.alertes.length ? ` (${m.alertes.join(' · ')})` : ''}`);
+      const reg = visuels[0] || { mug: 'blanc', position: 'centre' };
+      const vide = visuels.length === 1 && !visuels[0].pieces?.length && !visuels[0].nom;
+      const gardes = vide ? [] : visuels;
+      const nouveaux = fichiersImportes.map((fi) => ({ nom: fi.name.replace(/\.[^.]+$/, ''), quantite: bat.nominatif ? 1 : (vide ? visuels[0].quantite : 0),
+        mug: reg.mug || 'blanc', couleur: reg.couleur, couleurNom: reg.couleurNom, position: reg.position || 'centre' }));
+      const r = await api.put(`/bat/${bat.id}`, { visuels: [...gardes.map(({ pieces, ...v }) => v), ...nouveaux] });
+      maj(r.bat);
+      const crees = r.bat.visuels.slice(-nouveaux.length);
+      const alertes = [];
+      const avec3dPour = (i) => fichiersImportes.length <= 10 || i < 3;
+      for (const [i, v] of crees.entries()) {
+        const k = gardes.length + i;
+        setFichiers((x) => ({ ...x, [v.id]: fichiersImportes[i] }));
+        alertes.push(...(await fabriquerUn(v, k, fichiersImportes[i], avec3dPour(i), `${i + 1}/${crees.length} · `)));
+      }
+      toast.success(`${crees.length} visuel${crees.length > 1 ? 's' : ''} importé${crees.length > 1 ? 's' : ''} : remplissez les quantités et les prix.${fichiersImportes.length > 10 ? ' 3D et vidéo faites sur les 3 premiers (exemples).' : ''}${alertes.length ? ` (${[...new Set(alertes)].join(' · ')})` : ''}`);
     } catch (e) { toast.error(e.message); } finally { setBusy(false); setEtape(''); }
   };
+
+  // Remplacer le fichier d'un visuel, ou tout refaire après un changement de mug / position.
+  const refaire = async (cibles) => {
+    setBusy('import');
+    try {
+      for (const [i, { v, k, fichier }] of cibles.entries()) await fabriquerUn(v, k, fichier, cibles.length <= 10 || i < 3, `${i + 1}/${cibles.length} · `);
+      toast.success('Maquettes refaites.');
+    } catch (e) { toast.error(e.message); } finally { setBusy(false); setEtape(''); }
+  };
+
+  // Réglages communs (mug, couleur, logo) appliqués à tous les visuels.
+  const reglages = visuels[0] || { mug: 'blanc', position: 'centre' };
+  const appliquerATous = (champs) => ecrireVisuels(visuels.map((v) => ({ ...v, ...champs })));
+  const aRefaire = visuels.filter((v) => fichiers[v.id]).map((v) => ({ v, k: visuels.indexOf(v), fichier: fichiers[v.id] }));
 
   const lienClient = async () => {
     try {
@@ -195,62 +230,76 @@ export default function BatClient({ batId, onClose, onChange }) {
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditer(true)}><FileText />Modifier la commande (client, prix, dates, livraison…)</button>
             </div>}
 
-        {/* 1. Visuels (un par maquette, chacun sa quantité) */}
+        {/* 1. Visuels : import de tous les fichiers d'un coup, puis quantité et prix */}
         <section className="form-section">
-          <h3 className="form-section-title"><Scissors />1. Visuels · {bat.quantite || 0} mugs au total</h3>
-          <div className="stack" style={{ gap: '.7rem' }}>
-            {visuels.map((v, k) => (
-              <div key={v.id} className="card" style={{ padding: '.7rem', margin: 0 }}>
-                <div className="stack" style={{ gap: '.45rem' }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <strong>Visuel {k + 1}</strong>
-                    <input type="text" defaultValue={v.nom} placeholder="Nom du visuel (ex : logo blanc)" disabled={enProd} style={{ flex: '1 1 180px' }}
-                           onBlur={(e) => e.target.value !== (v.nom || '') && majVisuel(v.id, { nom: e.target.value })} />
-                    <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                      <input type="number" min="0" defaultValue={v.quantite || ''} disabled={enProd} style={{ width: 80 }}
-                             onBlur={(e) => Number(e.target.value) !== Number(v.quantite) && majVisuel(v.id, { quantite: Number(e.target.value) || 0 })} /> mugs
-                    </label>
-                    <label style={{ display: 'flex', gap: 4, alignItems: 'center' }} title="Vide : prix de vente de la commande">
-                      <input type="text" inputMode="decimal" defaultValue={v.prixVente ?? ''} placeholder={f.prixVente || 'prix'} disabled={enProd} style={{ width: 70 }}
-                             onBlur={(e) => String(e.target.value) !== String(v.prixVente ?? '') && majVisuel(v.id, { prixVente: e.target.value })} /> € / mug
-                    </label>
-                    {!enProd && visuels.length > 1 && <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Retirer ce visuel" onClick={() => retirerVisuel(v)}><Trash2 /></button>}
-                  </div>
-                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                    Mug :
-                    {Object.entries(MUGS).map(([m, l]) => (
-                      <button key={m} type="button" disabled={!!busy || enProd} className={`btn btn-sm ${v.mug === m ? 'btn-primary' : 'btn-secondary'}`}
-                              onClick={() => majVisuel(v.id, m === 'bicolore' && !v.couleur ? { mug: m, couleur: COMBOS[0][1], couleurNom: COMBOS[0][0] } : { mug: m })}>{l}</button>
-                    ))}
-                    {v.mug === 'bicolore' && COMBOS.map(([n, c]) => (
-                      <button key={c} type="button" title={n} disabled={!!busy || enProd} onClick={() => majVisuel(v.id, { couleur: c, couleurNom: n })}
-                              style={{ width: 22, height: 22, borderRadius: '50%', background: c, border: v.couleur === c ? '3px solid #222' : '1px solid #ccc', cursor: 'pointer' }} />
-                    ))}
-                    <span style={{ width: 10 }} />Logo :
-                    {[['centre', 'centré'], ['gauche', 'gauche'], ['droite', 'droite']].map(([p, l]) => (
-                      <button key={p} type="button" disabled={!!busy || enProd} className={`btn btn-sm ${(v.position || 'centre') === p ? 'btn-primary' : 'btn-secondary'}`} onClick={() => majVisuel(v.id, { position: p })}>{l}</button>
-                    ))}
-                  </div>
-                  {!enProd && (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <input type="file" accept=".pdf,.png,.jpg,.jpeg" disabled={!!busy} onChange={(e) => { const fi = e.target.files?.[0] || null; setFichiers((x) => ({ ...x, [v.id]: fi })); }} />
-                      <button type="button" className="btn btn-primary btn-sm" disabled={!fichiers[v.id] || !!busy} onClick={() => fabriquer(v, k)}>
-                        {busy === v.id && etape ? <><LoaderCircle className="spin" />{etape}</> : <><Upload />{v.pieces?.length ? 'Refaire la maquette' : 'Fabriquer la maquette'}</>}
-                      </button>
-                    </div>
-                  )}
-                  {v.pieces?.length > 0 && (
-                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                      {v.pieces.map((p) => { const [l, I] = PIECES[p.type] || [p.type, FileText]; return (
-                        <a key={p.i} className="btn btn-secondary btn-sm" href={`/api/bat/${bat.id}/pieces/${p.i}`} target="_blank" rel="noreferrer" title={p.nom}><I />{l}</a>
-                      ); })}
-                    </div>
-                  )}
-                </div>
+          <h3 className="form-section-title"><Scissors />1. Visuels · {visuels.filter((v) => v.nom || v.pieces?.length).length} · {bat.quantite || 0} mugs</h3>
+          <div className="stack" style={{ gap: '.6rem' }}>
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+              Mug :
+              {Object.entries(MUGS).map(([m, l]) => (
+                <button key={m} type="button" disabled={!!busy || enProd} className={`btn btn-sm ${reglages.mug === m ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => appliquerATous(m === 'bicolore' && !reglages.couleur ? { mug: m, couleur: COMBOS[0][1], couleurNom: COMBOS[0][0] } : { mug: m })}>{l}</button>
+              ))}
+              {reglages.mug === 'bicolore' && COMBOS.map(([n, c]) => (
+                <button key={c} type="button" title={n} disabled={!!busy || enProd} onClick={() => appliquerATous({ couleur: c, couleurNom: n })}
+                        style={{ width: 22, height: 22, borderRadius: '50%', background: c, border: reglages.couleur === c ? '3px solid #222' : '1px solid #ccc', cursor: 'pointer' }} />
+              ))}
+              <span style={{ width: 10 }} />Logo :
+              {[['centre', 'centré'], ['gauche', 'gauche'], ['droite', 'droite']].map(([p, l]) => (
+                <button key={p} type="button" disabled={!!busy || enProd} className={`btn btn-sm ${(reglages.position || 'centre') === p ? 'btn-primary' : 'btn-secondary'}`} onClick={() => appliquerATous({ position: p })}>{l}</button>
+              ))}
+            </div>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '.9rem' }}>
+              <input type="checkbox" checked={!!bat.nominatif} disabled={!!busy || enProd} onChange={(e) => enregistrer({ nominatif: e.target.checked })} />
+              <strong>Nominatif</strong> <span className="muted">: +0,65 € par mug (ligne « Personnalisation nominative » sur l’AR, ajouté au prix de la commande)</span>
+            </label>
+            {!enProd && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <label className={`btn btn-primary btn-sm${busy ? ' disabled' : ''}`} style={{ cursor: busy ? 'default' : 'pointer' }}>
+                  {busy === 'import' ? <><LoaderCircle className="spin" />{etape || 'Préparation…'}</> : <><Upload />Importer les fichiers (plusieurs à la fois)</>}
+                  <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg" hidden disabled={!!busy} onChange={(e) => { importer(e.target.files || []); e.target.value = ''; }} />
+                </label>
+                {aRefaire.length > 0 && <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={() => refaire(aRefaire)}>Refaire les maquettes ({aRefaire.length})</button>}
               </div>
-            ))}
-            {!enProd && <div><button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={ajouterVisuel}><Plus />Ajouter un visuel</button></div>}
-            <p className="muted" style={{ fontSize: '.78rem', margin: 0 }}>Fichier de marquage seul (pas le gabarit) : réduit si besoin pour tenir dans 200 × 97 mm. Gardez la fenêtre ouverte ~30 s par maquette.</p>
+            )}
+            <p className="muted" style={{ fontSize: '.78rem', margin: 0 }}>Un visuel par fichier, nommé comme le fichier. Fichier de marquage seul (pas le gabarit), réduit si besoin à 200 × 97 mm. Plus de 10 fichiers : 3D et vidéo sur les 3 premiers. Gardez la fenêtre ouverte pendant la préparation.</p>
+            {visuels.some((v) => v.nom || v.pieces?.length) && (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>#</th><th>Visuel</th><th className="num">Quantité</th><th className="num">Prix € / mug</th><th>Maquette</th><th aria-label="Actions" /></tr></thead>
+                  <tbody>
+                    {visuels.map((v, k) => (
+                      <tr key={v.id}>
+                        <td className="muted tnum">{k + 1}</td>
+                        <td><input type="text" defaultValue={v.nom} disabled={enProd} style={{ width: '100%', minWidth: 140 }}
+                                   onBlur={(e) => e.target.value !== (v.nom || '') && majVisuel(v.id, { nom: e.target.value })} /></td>
+                        <td className="num"><input type="number" min="0" defaultValue={v.quantite || ''} disabled={enProd} style={{ width: 80 }} autoFocus={k === 0 && !v.quantite}
+                                   onBlur={(e) => Number(e.target.value) !== Number(v.quantite) && majVisuel(v.id, { quantite: Number(e.target.value) || 0 })} /></td>
+                        <td className="num"><input type="text" inputMode="decimal" defaultValue={v.prixVente ?? ''} placeholder={f.prixVente || '—'} disabled={enProd} style={{ width: 80 }}
+                                   onBlur={(e) => String(e.target.value) !== String(v.prixVente ?? '') && majVisuel(v.id, { prixVente: e.target.value })} /></td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          {(v.pieces || []).map((p) => { const [l, I] = PIECES[p.type] || [p.type, FileText]; return (
+                            <a key={p.i} className="btn btn-ghost btn-sm" href={`/api/bat/${bat.id}/pieces/${p.i}`} target="_blank" rel="noreferrer" title={`${l} · ${p.nom}`}><I /></a>
+                          ); })}
+                          {!v.pieces?.length && <span className="muted">—</span>}
+                        </td>
+                        <td className="num" style={{ whiteSpace: 'nowrap' }}>
+                          {!enProd && (
+                            <>
+                              <label className="btn btn-ghost btn-sm btn-icon" title="Remplacer le fichier" style={{ cursor: 'pointer' }}>
+                                <Upload /><input type="file" accept=".pdf,.png,.jpg,.jpeg" hidden disabled={!!busy}
+                                                 onChange={(e) => { const fi = e.target.files?.[0]; e.target.value = ''; if (fi) { setFichiers((x) => ({ ...x, [v.id]: fi })); refaire([{ v, k, fichier: fi }]); } }} />
+                              </label>
+                              <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Retirer" disabled={!!busy} onClick={() => retirerVisuel(v)}><Trash2 /></button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </section>
 

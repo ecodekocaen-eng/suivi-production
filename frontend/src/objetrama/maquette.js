@@ -144,13 +144,15 @@ async function videoMp4(Mux, s, u, onProgres) {
 }
 
 // Point d'entrée : renvoie { impression, bat3d, video?, alertes }.
-export async function fabriquerMaquette({ fichier, mat = false, couleurs = {}, position = 'centre', marquageW = null, onEtape = () => {} }) {
+// avec3d = false : seulement le fichier d'impression (nominatif en nombre : 3D sur quelques exemples).
+export async function fabriquerMaquette({ fichier, mat = false, couleurs = {}, position = 'centre', marquageW = null, avec3d = true, onEtape = () => {} }) {
   onEtape('Chargement des outils…');
   const [THREE, PDFLib, Mux] = await Promise.all([
     import('../vendor/three-r128.module.js'), import('../vendor/pdf-lib.esm.js'), import('../vendor/mp4-muxer.mjs'),
   ]);
   onEtape('Pose dans le gabarit…');
   const imp = await fichierImpression({ PDFLib, fichier, position, marquageW });
+  if (!avec3d) return { impression: imp.pdf, bat3d: null, video: null, alertes: imp.alertes };
   onEtape('Rendu du mug en 3D…');
   const image = await createImageBitmap(await vignette(fichier, 3000));
   const s = scene3d(THREE, { image, largeur: imp.largeur, hauteur: imp.hauteur, u: imp.u, mat, couleurs });

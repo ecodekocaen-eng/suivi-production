@@ -353,6 +353,7 @@ model BatCommande {
   brouillon             String?   // JSON { form, livraison } : champs du formulaire de commande
   quantite              Int       @default(0)
   visuels               String?   // JSON [{ id, nom, quantite, mug, couleur, couleurNom, position, prixVente, pieces[] }]
+  nominatif             Boolean   @default(false) // personnalisation nominative : +0,65 € par mug
   mug                   String    @default("blanc") // blanc | mat | bicolore
   couleur               String?   // bicolore : couleur intérieur + anse (#hex)
   couleurNom            String?
