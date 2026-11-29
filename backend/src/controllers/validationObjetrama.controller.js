@@ -9,6 +9,7 @@ import { readStream } from '../storage.js';
 import { pl, pennylaneConfigure } from '../services/pennylane/client.js';
 import { construireAR } from '../services/pennylane/arObjetrama.js';
 import { lienLecture } from './objetrama.controller.js';
+import { creerCommandeObjetrama } from '../services/objetramaCommande.js';
 
 const VISIBLES = ['video', 'bat3d', 'impression']; // le BAT OBJETRAMA est leur propre document : pas remontré
 const lirePieces = (r) => { try { return JSON.parse(r.pieces || '[]'); } catch { return []; } };
@@ -101,5 +102,15 @@ export async function decider(req, res) {
     validation: decision, validationPar: nom, validationLe: new Date(), validationCommentaire: commentaire || null,
     validationIp: String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim().slice(0, 60) || null,
   } });
+  // BAT validé : la commande de production est créée aussitôt (ou rattachée à celle déjà saisie).
+  if (decision === 'VALIDE') {
+    try {
+      const admin = await prisma.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { id: 'asc' } });
+      await creerCommandeObjetrama(r, admin?.id ?? null);
+    } catch (e) {
+      console.error('Commande OBJETRAMA non créée :', e);
+      await prisma.arObjetrama.update({ where: { id: r.id }, data: { message: `Commande de production non créée : ${String(e.message).slice(0, 300)}` } });
+    }
+  }
   res.json({ validation: { statut: r.validation, par: r.validationPar, le: r.validationLe, commentaire: r.validationCommentaire } });
 }

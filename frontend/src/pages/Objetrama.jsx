@@ -5,7 +5,8 @@
 //  vérifie, on prévisualise et on relance si besoin.
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2, Film } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2, Film, ClipboardList, PackagePlus } from 'lucide-react';
 import { api } from '../api.js';
 import { fmtDateTime, fmtEuro, fmtNumber } from '../format.js';
 import { PageHeader, EmptyState, SearchInput, Loading, usePageTitle } from '../ui/bits.jsx';
@@ -16,6 +17,7 @@ const PIECES = {
   video: { label: 'Vidéo', icon: Film, titre: 'Vidéo 3D du mug qui tourne' },
   bat: { label: 'BAT', icon: FileCheck, titre: 'BAT OBJETRAMA' },
   bat3d: { label: '3D', icon: Box, titre: 'BAT 3D (rendu du mug)' },
+  bc: { label: 'BC', icon: ClipboardList, titre: 'Bon de commande OBJETRAMA' },
   impression: { label: 'Impression', icon: Scissors, titre: 'Fichier d’impression dans le gabarit (traits de coupe)' },
 };
 
@@ -132,6 +134,23 @@ export default function Objetrama() {
     } catch (e) { toast.error(e.message); }
   };
 
+  const creerCommande = async (c) => {
+    const ok = await confirmer({
+      title: 'Créer la commande de production ?',
+      message: <>Commande <strong>{c.numero}</strong> · {c.clientFinal} : client OBJETRAMA, {c.quantite} mugs, prix ESAT 0,20 €, prix client repris de l’AR, fichier d’impression et livraison remplis.
+        {c.validation !== 'VALIDE' && <><br /><br />⚠ Le BAT n’est pas encore validé par le client.</>}
+        <br />Si une commande existe déjà pour ce n° OBJ, elle est simplement rattachée.</>,
+      confirmLabel: 'Créer la commande',
+    });
+    if (!ok) return;
+    setBusy(c.id);
+    try {
+      const r = await api.post(`/objetrama/${c.id}/commande`);
+      toast.success(r.existante ? `Commande ${r.commande.reference} déjà saisie : rattachée.` : `Commande ${r.commande.reference} créée.`);
+      await load();
+    } catch (e) { toast.error(e.message); } finally { setBusy(null); }
+  };
+
   if (!data) return <><PageHeader title="OBJETRAMA" /><Loading /></>;
 
   return (
@@ -184,6 +203,9 @@ export default function Objetrama() {
                       <td className="muted">{fmtDateTime(c.createdAt)}</td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
                         <button className="btn btn-ghost btn-sm" onClick={() => setApercu(c)} title="Aperçu de l’AR"><Eye />Aperçu</button>
+                        {c.commandeId
+                          ? <Link className="btn btn-ghost btn-sm" to={`/commandes/${c.commandeId}`} title="Ouvrir la commande de production"><ClipboardList />Commande</Link>
+                          : <button className="btn btn-ghost btn-sm" disabled={busy === c.id} onClick={() => creerCommande(c)} title="Créer la commande dans le suivi de production"><PackagePlus />Créer la commande</button>}
                         <button className="btn btn-ghost btn-sm" onClick={() => lienClient(c)} title="Copier le lien de validation BAT + AR à envoyer au client"><Link2 />Lien client</button>
                         {c.lienJeton && <a className="btn btn-ghost btn-sm" href={`/validation/${c.lienJeton}`} target="_blank" rel="noreferrer" title="Voir la page comme le client"><ExternalLink /></a>}
                         {(c.statut === 'RECU' || c.statut === 'ERREUR') && (

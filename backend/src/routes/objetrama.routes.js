@@ -22,4 +22,5 @@ router.get('/:id/apercu', asyncHandler(c.apercu));
 router.post('/:id/ar', asyncHandler(c.creer));
 router.get('/:id/pieces/:i', asyncHandler(c.voirPiece));
 router.post('/:id/lien', asyncHandler(creerLien));
+router.post('/:id/commande', asyncHandler(c.creerCommande));
 export default router;

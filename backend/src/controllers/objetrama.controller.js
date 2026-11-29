@@ -9,6 +9,7 @@ import { prisma } from '../prisma.js';
 import { readStream, infosFichier, STORAGE_DRIVER, BLOB_PREFIX } from '../storage.js';
 import { pennylaneConfigure } from '../services/pennylane/client.js';
 import { construireAR, creerAR } from '../services/pennylane/arObjetrama.js';
+import { creerCommandeObjetrama } from '../services/objetramaCommande.js';
 
 const enProduction = () => process.env.VERCEL_ENV ? process.env.VERCEL_ENV === 'production' : process.env.NODE_ENV === 'production';
 const arAuto = () => enProduction() && process.env.OBJETRAMA_AR_AUTO !== 'false' && pennylaneConfigure();
@@ -40,7 +41,7 @@ export async function recevoir(req, res) {
   // Commande retraitée sur le Mac : on retire les anciennes pièces qui ne font plus partie de ses fichiers.
   const existant = await prisma.arObjetrama.findUnique({ where: { numero } });
   if (existant?.pieces && Array.isArray(b.fichiers) && b.fichiers.length) {
-    const garder = lirePieces(existant).filter((p) => p.type === 'bat' || b.fichiers.includes(p.nom));
+    const garder = lirePieces(existant).filter((p) => p.type === 'bat' || p.type === 'bc' || b.fichiers.includes(p.nom));
     data.pieces = JSON.stringify(garder);
   }
   let rec = await prisma.arObjetrama.upsert({ where: { numero }, create: { numero, ...data }, update: data });
@@ -78,7 +79,7 @@ export async function creer(req, res) {
 }
 
 // ── Pièces de la commande (BAT OBJETRAMA, BAT 3D, fichier d'impression) ─────
-const TYPES_PIECE = ['video', 'bat3d', 'bat', 'impression'];
+const TYPES_PIECE = ['video', 'bat3d', 'bat', 'impression', 'bc'];
 const MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', mp4: 'video/mp4' };
 
 const nomPiece = (n) => String(n || '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
@@ -141,4 +142,12 @@ export async function lienLecture(key) {
   const { issueSignedToken, presignUrl } = await import('@vercel/blob');
   const jeton = await issueSignedToken({ pathname: key, operations: ['get'], validUntil: Date.now() + 2 * 60 * 60 * 1000 });
   return (await presignUrl(jeton, { pathname: key, operation: 'get', access: 'private' })).presignedUrl;
+}
+
+// Crée (ou retrouve) la commande de production d'une commande OBJETRAMA.
+export async function creerCommande(req, res) {
+  const rec = await prisma.arObjetrama.findUnique({ where: { id: Number(req.params.id) } });
+  if (!rec) return res.status(404).json({ error: 'Commande introuvable.' });
+  const { commande, existante } = await creerCommandeObjetrama(rec, req.user.id);
+  res.json({ commande: { id: commande.id, reference: commande.reference }, existante });
 }

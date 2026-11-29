@@ -327,6 +327,7 @@ model ArObjetrama {
   donnees     String? // JSON envoyé par l'outil du Mac (lignes, livraison, BAT, alertes)
   pieces      String? // JSON [{type, nom, key, taille, contentType}] : BAT, BAT 3D, fichier d’impression
   lienJeton   String?  @unique // lien de validation envoyé au client
+  commandeId  Int?     // commande de production créée (ou retrouvée) après validation du BAT
   validation  String?  // EN_ATTENTE | VALIDE | MODIFS
   validationPar String?
   validationLe  DateTime?
