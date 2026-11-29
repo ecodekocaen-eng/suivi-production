@@ -28,7 +28,7 @@ function formInitial(commande) {
     return {
       reference: '', client: '', nom: '', statut: 'En attente',
       dateCommande: jour, dateSortieTexte: addJoursOuvres(jour, JOURS_OUVRES_SORTIE),
-      prixEsat: '', prixVente: '', atelier: '', notes: '',
+      prixEsat: '', prixVente: '', atelier: '', notes: '', batEnAttente: false,
     };
   }
   return {
@@ -43,6 +43,7 @@ function formInitial(commande) {
     noteTransport: commande.noteTransport || '',
     aFacturer: commande.aFacturer || '',
     notes: commande.notes || '',
+    batEnAttente: !!commande.batEnAttente,
   };
 }
 

@@ -34,6 +34,39 @@ async function commandeOu404(req, res) {
 }
 const batDe = (commandeId) => prisma.batCommande.findUnique({ where: { commandeId } });
 
+// BAT validé (ou forçage admin) : la commande entre en production. Sans date de sortie,
+// ou avec une date déjà passée, la sortie est fixée à 10 jours ouvrés (délai annoncé).
+function plusJoursOuvres(date, n) {
+  const d = new Date(date);
+  while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) n -= 1; }
+  return d;
+}
+export async function envoyerEnProduction(commandeId, userId, raison) {
+  const c = await prisma.commande.findUnique({ where: { id: commandeId } });
+  if (!c || !c.batEnAttente) return c;
+  const data = { batEnAttente: false };
+  const aujourdhui = new Date(new Date().toISOString().slice(0, 10));
+  if (!c.dateLivraison || c.dateLivraison < aujourdhui) {
+    const s = plusJoursOuvres(new Date(), 10);
+    data.dateLivraison = s;
+    data.dateSortieTexte = s.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Paris' });
+  }
+  const r = await prisma.commande.update({ where: { id: commandeId }, data });
+  await addLog({ action: LOG_ACTIONS.COMMANDE_MODIFIEE, userId, commandeId, detail: `Envoyée en production (${raison})${data.dateSortieTexte ? `, sortie le ${data.dateSortieTexte}` : ''}` });
+  return r;
+}
+
+export async function production(req, res) {
+  const c = await commandeOu404(req, res); if (!c) return;
+  if (req.body?.horsProduction) {
+    await prisma.commande.update({ where: { id: c.id }, data: { batEnAttente: true } });
+    await addLog({ action: LOG_ACTIONS.COMMANDE_MODIFIEE, userId: req.user.id, commandeId: c.id, detail: 'Mise hors production en attendant la validation du BAT' });
+  } else {
+    await envoyerEnProduction(c.id, req.user.id, 'forcé par un admin');
+  }
+  res.json({ ok: true });
+}
+
 // ── ADMIN ─────────────────────────────────────────────────────
 export async function lire_(req, res) {
   const c = await commandeOu404(req, res); if (!c) return;
@@ -239,5 +272,6 @@ export async function publicDecider(req, res) {
   } });
   await addLog({ action: LOG_ACTIONS.COMMANDE_MODIFIEE, commandeId: bat.commandeId,
     detail: decision === 'VALIDE' ? `BAT validé par le client (${nom})` : `Modification du BAT demandée par ${nom} : « ${commentaire.slice(0, 300)} »` });
+  if (decision === 'VALIDE') await envoyerEnProduction(bat.commandeId, null, `BAT validé par ${nom}`);
   res.json({ validation: { statut: r.validation, par: r.validationPar, le: r.validationLe, commentaire: r.validationCommentaire } });
 }

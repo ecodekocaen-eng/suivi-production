@@ -135,6 +135,13 @@ export default function ChampsCommande({ form, setForm, edition = false, suggest
             </label>
           )}
         </div>
+        {isAdmin && (
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 10, fontSize: '.88rem', cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!form.batEnAttente} onChange={(e) => setForm((f) => ({ ...f, batEnAttente: e.target.checked }))} style={{ marginTop: 3 }} />
+            <span><strong>BAT client à faire valider</strong> <span className="admin-tag">admin</span><br />
+              <span className="muted">La commande reste hors production (invisible de l’atelier, pas d’impression) jusqu’à la validation du BAT par le client.</span></span>
+          </label>
+        )}
       </section>
     </>
   );

@@ -78,6 +78,7 @@ export async function ensureSchema() {
       "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
     await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "BatCommande_commandeId_key" ON "BatCommande"("commandeId")');
     await prisma.$executeRawUnsafe('CREATE UNIQUE INDEX IF NOT EXISTS "BatCommande_lienJeton_key" ON "BatCommande"("lienJeton")');
+    await prisma.$executeRawUnsafe('ALTER TABLE "Commande" ADD COLUMN IF NOT EXISTS "batEnAttente" BOOLEAN NOT NULL DEFAULT false');
     await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "Modele" (
       "id" SERIAL NOT NULL,
       "reference" TEXT NOT NULL,

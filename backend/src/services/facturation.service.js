@@ -25,7 +25,7 @@ const montant = (c) => r2((c.prixEsat || 0) * (c.quantite || 0));
 // Commandes non encore facturées (sélection manuelle côté interface).
 export async function listAFacturer() {
   const commandes = await prisma.commande.findMany({
-    where: { supprime: false, releveId: null, factureAt: null },
+    where: { supprime: false, batEnAttente: false, releveId: null, factureAt: null },
     select: factuSelect,
     orderBy: { dateCommande: 'desc' },
   });

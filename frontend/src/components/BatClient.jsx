@@ -6,7 +6,7 @@
 //  3. AR Pennylane facultatif, sur le client choisi dans un menu (SIRET).
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useRef, useState } from 'react';
-import { BadgeCheck, Box, Film, Link2, LoaderCircle, Scissors, Search, Send, Upload, FileText } from 'lucide-react';
+import { BadgeCheck, Box, Film, Link2, LoaderCircle, Scissors, Search, Send, Upload, FileText, PauseCircle, PlayCircle } from 'lucide-react';
 import { api } from '../api.js';
 import { fmtDateTime, fmtEuro } from '../format.js';
 import { useConfirm, useToast } from '../ui/feedback.jsx';
@@ -89,6 +89,8 @@ export default function BatClient({ commande, onChange }) {
       await envoyer('bat3d', `BAT3D_${base}.pdf`, m.bat3d);
       if (m.video) await envoyer('video', `VIDEO3D_${base}.mp4`, m.video);
       setFichier(null);
+      // Tant que le client n'a pas validé, la commande reste hors production.
+      if (!commande.batEnAttente && bat?.validation !== 'VALIDE') await api.post(`/bat/${commande.id}/production`, { horsProduction: true });
       toast.success(`Maquette prête : fichier d’impression rangé dans la commande.${m.alertes.length ? ` (${m.alertes.join(' · ')})` : ''}`);
       onChange?.();
     } catch (e) { toast.error(e.message); } finally { setBusy(false); setEtape(''); }
@@ -121,6 +123,15 @@ export default function BatClient({ commande, onChange }) {
     } catch (e) { toast.error(e.message); } finally { setBusy(false); }
   };
 
+  const production = async (horsProduction) => {
+    if (!horsProduction) {
+      const ok = await confirmer({ title: 'Envoyer en production sans validation ?', message: 'La commande devient visible de l’atelier et peut être imprimée, même si le client n’a pas encore validé le BAT.', confirmLabel: 'Envoyer en production' });
+      if (!ok) return;
+    }
+    try { await api.post(`/bat/${commande.id}/production`, { horsProduction }); onChange?.(); toast.success(horsProduction ? 'Commande mise hors production.' : 'Commande envoyée en production.'); }
+    catch (e) { toast.error(e.message); }
+  };
+
   const v = bat?.validation && VALIDATIONS[bat.validation];
   return (
     <div className="card">
@@ -128,6 +139,16 @@ export default function BatClient({ commande, onChange }) {
         <h2 className="card-title"><BadgeCheck />BAT client <span className="admin-tag">MY SUBLI</span></h2>
       </div>
       <div className="card-body is-fin stack" style={{ gap: '.7rem' }}>
+        {/* Production : bloquée tant que le BAT n'est pas validé */}
+        {commande.batEnAttente ? (
+          <div className="alert alert-warning" style={{ margin: 0, fontSize: '.82rem', display: 'block' }}>
+            <strong>Hors production</strong> : invisible de l’atelier jusqu’à la validation du BAT par le client (elle passe alors en production toute seule).
+            <div style={{ marginTop: 6 }}><button type="button" className="btn btn-secondary btn-sm" onClick={() => production(false)}><PlayCircle />Envoyer en production maintenant</button></div>
+          </div>
+        ) : bat?.validation !== 'VALIDE' && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => production(true)} title="La commande disparaît du tableau de l’atelier et de l’impression jusqu’à la validation du BAT"><PauseCircle />Mettre hors production en attendant le BAT</button>
+        )}
+
         {/* 1. Le mug et le fichier */}
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           {[['blanc', 'Blanc'], ['mat', 'Blanc mat'], ['bicolore', 'Bicolore']].map(([k, l]) => (

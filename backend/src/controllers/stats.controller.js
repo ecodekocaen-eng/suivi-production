@@ -44,7 +44,7 @@ export async function stats(req, res) {
 
   const commandes = await prisma.commande.findMany({
     // Les commandes faites par ECO'DEKO ne comptent que pour les admins, qui seuls les voient.
-    where: { supprime: false, ...(estAdmin(req.user) ? {} : { AND: [masqueEcodeko] }) },
+    where: { supprime: false, batEnAttente: false, ...(estAdmin(req.user) ? {} : { AND: [masqueEcodeko] }) },
     select: {
       dateCommande: true, dateExpedition: true, dateLivraison: true, quantite: true,
       statut: true, client: true, typeMug: true, prixEsat: true, prixVente: true, rebut: true,

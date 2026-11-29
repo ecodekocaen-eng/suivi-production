@@ -19,10 +19,12 @@ const SORTABLE = new Set([
 export async function listCommandes({
   search, statuts, livraisonDebut, livraisonFin,
   page = 1, pageSize = 20, sortBy = 'dateCommande', sortDir = 'desc',
-  inclureSupprimees = false, user = null,
+  inclureSupprimees = false, user = null, batEnAttente = false,
 }) {
   const where = {};
   if (!inclureSupprimees) where.supprime = false;
+  // BAT client pas encore validé : hors du tableau de suivi (liste à part pour les admins).
+  where.batEnAttente = !!(batEnAttente && estAdmin(user));
   if (!estAdmin(user)) where.AND = [masqueEcodeko];
   if (Array.isArray(statuts) && statuts.length > 0) where.statut = { in: statuts };
 
@@ -246,12 +248,13 @@ async function syncStock(commandeId) {
 export async function countByStatut(user = null) {
   const rows = await prisma.commande.groupBy({
     by: ['statut'],
-    where: { supprime: false, ...(estAdmin(user) ? {} : { AND: [masqueEcodeko] }) },
+    where: { supprime: false, batEnAttente: false, ...(estAdmin(user) ? {} : { AND: [masqueEcodeko] }) },
     _count: { _all: true },
   });
   const counts = {};
   for (const s of Object.keys(STATUT_LABELS)) counts[s] = 0;
   for (const r of rows) counts[r.statut] = r._count._all;
+  if (estAdmin(user)) counts.batEnAttente = await prisma.commande.count({ where: { supprime: false, batEnAttente: true } });
   return counts;
 }
 

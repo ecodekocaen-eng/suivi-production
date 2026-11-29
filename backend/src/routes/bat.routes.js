@@ -15,6 +15,7 @@ router.post('/:commandeId/pieces/lien', asyncHandler(c.lienPiece));
 router.post('/:commandeId/pieces/confirmer', asyncHandler(c.confirmerPiece));
 router.get('/:commandeId/pieces/:i', asyncHandler(c.voirPiece));
 router.post('/:commandeId/lien', asyncHandler(c.creerLien));
+router.post('/:commandeId/production', asyncHandler(c.production));
 router.get('/:commandeId/ar/apercu', asyncHandler(c.apercuAR));
 router.post('/:commandeId/ar', asyncHandler(c.creerAR));
 export default router;

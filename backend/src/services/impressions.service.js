@@ -212,7 +212,7 @@ export async function fileImpression(user) {
   const [commandes, envois, poste, accessoires] = await Promise.all([
     prisma.commande.findMany({
       where: {
-        supprime: false, statut: 'En attente', fichiers: { some: { categorie: 'VISUEL' } },
+        supprime: false, batEnAttente: false, statut: 'En attente', fichiers: { some: { categorie: 'VISUEL' } },
         ...(estAdmin(user) ? {} : { AND: [masqueEcodeko] }),
       },
       orderBy: [{ dateLivraison: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],

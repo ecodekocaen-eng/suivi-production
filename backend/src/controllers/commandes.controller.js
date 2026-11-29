@@ -28,6 +28,7 @@ export function buildData(body, { partial = false } = {}) {
   if (!partial || body.dateCommande !== undefined) data.dateCommande = body.dateCommande ? new Date(body.dateCommande) : null;
   if (!partial || body.dateLivraison !== undefined) data.dateLivraison = body.dateLivraison ? new Date(body.dateLivraison) : null;
   if (!partial || body.notes !== undefined) data.notes = cleanStr(body.notes);
+  if (body.batEnAttente !== undefined) data.batEnAttente = body.batEnAttente === true || body.batEnAttente === 'true';
 
   // Colonnes métier.
   if (!partial || body.typeMug !== undefined) data.typeMug = cleanStr(body.typeMug);
@@ -96,6 +97,7 @@ export async function index(req, res) {
       sortDir: req.query.sortDir,
       // Seul un ADMIN peut voir la corbeille.
       inclureSupprimees: req.user.role === 'ADMIN' && req.query.inclureSupprimees === 'true',
+      batEnAttente: req.query.bat === 'attente',
       user: req.user,
     }),
     service.countByStatut(req.user),
@@ -156,6 +158,7 @@ export async function nextReference(req, res) {
 
 export async function create(req, res) {
   const data = buildData(req.body);
+  if (req.user.role !== 'ADMIN') delete data.batEnAttente; // hors production : réservé aux admins
   if (req.user.role !== 'ADMIN') delete data.prixVente; // écriture réservée ADMIN
   await service.verifierAtelierEcodeko(data, req.user);
   // La référence est facultative : générée automatiquement si vide.
@@ -171,6 +174,7 @@ export async function create(req, res) {
 
 export async function update(req, res) {
   const data = buildData(req.body, { partial: true });
+  if (req.user.role !== 'ADMIN') delete data.batEnAttente;
   if (req.user.role !== 'ADMIN') delete data.prixVente; // écriture réservée ADMIN
   await service.verifierAtelierEcodeko(data, req.user, req.params.id);
   try {

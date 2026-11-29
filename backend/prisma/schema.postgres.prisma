@@ -86,6 +86,7 @@ model Commande {
   @@index([statut])
   @@index([client])
   @@index([supprime])
+  batEnAttente Boolean @default(false) // BAT client pas encore validé : commande hors production (invisible de l’atelier)
 }
 
 // Lignes de détail d'une commande (un visuel / type de mug par ligne).
