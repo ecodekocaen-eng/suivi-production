@@ -6,7 +6,7 @@
 //  validation du client (ou l'ordre « Envoyer en production »).
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useRef, useState } from 'react';
-import { BadgeCheck, Box, Film, Link2, LoaderCircle, Scissors, Search, Send, Upload, FileText, PlayCircle, Hash } from 'lucide-react';
+import { BadgeCheck, Box, Film, Link2, LoaderCircle, Scissors, Search, Send, Upload, FileText, PlayCircle, Plus, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
 import { fmtDateTime, fmtEuro } from '../format.js';
 import { useConfirm, useToast } from '../ui/feedback.jsx';
@@ -63,7 +63,6 @@ function ClientPennylane({ bat, onChoisi }) {
 export function FormulaireBat({ bat = null, onClose, onSaved }) {
   const toast = useToast();
   const [form, setForm] = useState(() => ({ ...formVide(), ...(bat?.brouillon?.form || {}) }));
-  const [quantite, setQuantite] = useState(bat?.quantite || '');
   // La livraison est gardée au format d'envoi (payloadLivraison) : on la remet au format du formulaire.
   const [livraison, setLivraison] = useState(() => {
     const l = bat?.brouillon?.livraison; if (!l) return livraisonInitiale(null);
@@ -76,9 +75,9 @@ export function FormulaireBat({ bat = null, onClose, onSaved }) {
     e?.preventDefault?.();
     setBusy(true); setErreur('');
     try {
-      const corps = { form, quantite: Number(quantite) || 0, livraison: livraisonRemplie(livraison) ? payloadLivraison(livraison) : null };
+      const corps = { form, livraison: livraisonRemplie(livraison) ? payloadLivraison(livraison) : null };
       const r = bat ? await api.put(`/bat/${bat.id}`, corps) : await api.post('/bat', corps);
-      toast.success(bat ? 'BAT enregistré.' : 'BAT créé : fabriquez maintenant la maquette.');
+      toast.success(bat ? 'BAT enregistré.' : 'BAT créé : ajoutez maintenant les visuels.');
       onSaved(r.bat);
     } catch (err) { setErreur(err.message); } finally { setBusy(false); }
   };
@@ -89,13 +88,6 @@ export function FormulaireBat({ bat = null, onClose, onSaved }) {
              <button className="btn btn-primary" disabled={busy}>{busy && <LoaderCircle className="spin" />}{bat ? 'Enregistrer' : 'Créer le BAT'}</button></>}>
       {erreur && <div className="alert alert-error" role="alert">{erreur}</div>}
       <ChampsCommande form={form} setForm={setForm} edition />
-      <section className="form-section">
-        <h3 className="form-section-title"><Hash />Quantité</h3>
-        <label className="field" style={{ maxWidth: 220 }}>
-          <span className="field-label">Nombre de mugs <span className="req">*</span></span>
-          <input type="number" min="1" value={quantite} onChange={(e) => setQuantite(e.target.value)} required />
-        </label>
-      </section>
       <ChampsLivraison livraison={livraison} setLivraison={setLivraison} form={form} setForm={setForm} />
     </Modal>
   );
@@ -107,7 +99,7 @@ export default function BatClient({ batId, onClose, onChange }) {
   const confirmer = useConfirm();
   const [bat, setBat] = useState(null);
   const [pennylane, setPennylane] = useState(false);
-  const [fichier, setFichier] = useState(null);
+  const [fichiers, setFichiers] = useState({});
   const [busy, setBusy] = useState(false);
   const [etape, setEtape] = useState('');
   const [port, setPort] = useState(true);
@@ -121,30 +113,39 @@ export default function BatClient({ batId, onClose, onChange }) {
 
   const f = bat.brouillon?.form || {};
   const enProd = !!bat.commandeId;
-  const mug = bat.mug || 'blanc', position = bat.position || 'centre';
+  const visuels = bat.visuels || [];
   const enregistrer = async (data) => { try { maj((await api.put(`/bat/${bat.id}`, data)).bat); } catch (e) { toast.error(e.message); } };
-
-  const envoyer = async (type, nom, blob) => {
-    const lien = await api.post(`/bat/${bat.id}/pieces/lien`, { type, nom });
-    const r = await fetch(lien.url, { method: 'PUT', headers: lien.entetes, body: blob });
-    if (!r.ok) throw new Error(`Envoi de ${nom} impossible (${r.status})`);
-    maj((await api.post(`/bat/${bat.id}/pieces/confirmer`, { type, nom })).bat);
+  // Visuels : on renvoie la liste complète (sans les pièces, gardées côté serveur).
+  const ecrireVisuels = (liste) => enregistrer({ visuels: liste.map(({ pieces, ...v }) => v) });
+  const majVisuel = (id, champs) => ecrireVisuels(visuels.map((v) => (v.id === id ? { ...v, ...champs } : v)));
+  const ajouterVisuel = () => ecrireVisuels([...visuels, { nom: '', quantite: 0, mug: 'blanc', position: 'centre' }]);
+  const retirerVisuel = async (v) => {
+    const ok = await confirmer({ title: 'Retirer ce visuel ?', message: `${v.nom || 'Visuel'} · ${v.quantite} mugs, avec sa maquette.`, confirmLabel: 'Retirer', tone: 'danger' });
+    if (ok) ecrireVisuels(visuels.filter((x) => x.id !== v.id));
   };
 
-  const fabriquer = async () => {
+  const envoyer = async (visuel, type, nom, blob) => {
+    const lien = await api.post(`/bat/${bat.id}/pieces/lien`, { visuel, type, nom });
+    const r = await fetch(lien.url, { method: 'PUT', headers: lien.entetes, body: blob });
+    if (!r.ok) throw new Error(`Envoi de ${nom} impossible (${r.status})`);
+    maj((await api.post(`/bat/${bat.id}/pieces/confirmer`, { visuel, type, nom })).bat);
+  };
+
+  const fabriquer = async (v, k) => {
+    const fichier = fichiers[v.id];
     if (!fichier) return;
-    setBusy(true);
+    setBusy(v.id);
     try {
       const { fabriquerMaquette } = await import('../objetrama/maquette.js');
-      const couleurs = mug === 'bicolore' && bat.couleur ? { interieur: bat.couleur, anse: bat.couleur } : {};
-      const m = await fabriquerMaquette({ fichier, mat: mug === 'mat', couleurs, position, onEtape: setEtape });
-      const base = `BAT${bat.id}_${String(f.client || '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30)}_${mug}${bat.quantite ? `_x${bat.quantite}` : ''}`;
+      const couleurs = v.mug === 'bicolore' && v.couleur ? { interieur: v.couleur, anse: v.couleur } : {};
+      const m = await fabriquerMaquette({ fichier, mat: v.mug === 'mat', couleurs, position: v.position || 'centre', onEtape: setEtape });
+      const base = `BAT${bat.id}-${k + 1}_${String(v.nom || f.client || '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30)}_${v.mug}${v.quantite ? `_x${v.quantite}` : ''}`;
       setEtape('Envoi des fichiers…');
-      await envoyer('impression', `IMPRESSION_${base}.pdf`, m.impression);
-      await envoyer('bat3d', `BAT3D_${base}.pdf`, m.bat3d);
-      if (m.video) await envoyer('video', `VIDEO3D_${base}.mp4`, m.video);
-      setFichier(null);
-      toast.success(`Maquette prête : vous pouvez envoyer le lien au client.${m.alertes.length ? ` (${m.alertes.join(' · ')})` : ''}`);
+      await envoyer(v.id, 'impression', `IMPRESSION_${base}.pdf`, m.impression);
+      await envoyer(v.id, 'bat3d', `BAT3D_${base}.pdf`, m.bat3d);
+      if (m.video) await envoyer(v.id, 'video', `VIDEO3D_${base}.mp4`, m.video);
+      setFichiers((x) => ({ ...x, [v.id]: null }));
+      toast.success(`Maquette du visuel ${k + 1} prête.${m.alertes.length ? ` (${m.alertes.join(' · ')})` : ''}`);
     } catch (e) { toast.error(e.message); } finally { setBusy(false); setEtape(''); }
   };
 
@@ -194,48 +195,62 @@ export default function BatClient({ batId, onClose, onChange }) {
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditer(true)}><FileText />Modifier la commande (client, prix, dates, livraison…)</button>
             </div>}
 
-        {/* 1. Maquette */}
+        {/* 1. Visuels (un par maquette, chacun sa quantité) */}
         <section className="form-section">
-          <h3 className="form-section-title"><Scissors />1. Maquette</h3>
-          <div className="stack" style={{ gap: '.5rem' }}>
-            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-              Mug :
-              {Object.entries(MUGS).map(([k, l]) => (
-                <button key={k} type="button" disabled={busy || enProd} className={`btn btn-sm ${mug === k ? 'btn-primary' : 'btn-secondary'}`}
-                        onClick={() => enregistrer(k === 'bicolore' && !bat.couleur ? { mug: k, couleur: COMBOS[0][1], couleurNom: COMBOS[0][0] } : { mug: k })}>{l}</button>
-              ))}
-            </div>
-            {mug === 'bicolore' && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                {COMBOS.map(([n, c]) => (
-                  <button key={c} type="button" title={n} disabled={busy || enProd} onClick={() => enregistrer({ couleur: c, couleurNom: n })}
-                          style={{ width: 24, height: 24, borderRadius: '50%', background: c, border: bat.couleur === c ? '3px solid #222' : '1px solid #ccc', cursor: 'pointer' }} />
-                ))}
-                <span className="muted" style={{ fontSize: '.82rem' }}>intérieur + anse {bat.couleurNom?.toLowerCase()}</span>
+          <h3 className="form-section-title"><Scissors />1. Visuels · {bat.quantite || 0} mugs au total</h3>
+          <div className="stack" style={{ gap: '.7rem' }}>
+            {visuels.map((v, k) => (
+              <div key={v.id} className="card" style={{ padding: '.7rem', margin: 0 }}>
+                <div className="stack" style={{ gap: '.45rem' }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <strong>Visuel {k + 1}</strong>
+                    <input type="text" defaultValue={v.nom} placeholder="Nom du visuel (ex : logo blanc)" disabled={enProd} style={{ flex: '1 1 180px' }}
+                           onBlur={(e) => e.target.value !== (v.nom || '') && majVisuel(v.id, { nom: e.target.value })} />
+                    <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                      <input type="number" min="0" defaultValue={v.quantite || ''} disabled={enProd} style={{ width: 80 }}
+                             onBlur={(e) => Number(e.target.value) !== Number(v.quantite) && majVisuel(v.id, { quantite: Number(e.target.value) || 0 })} /> mugs
+                    </label>
+                    <label style={{ display: 'flex', gap: 4, alignItems: 'center' }} title="Vide : prix de vente de la commande">
+                      <input type="text" inputMode="decimal" defaultValue={v.prixVente ?? ''} placeholder={f.prixVente || 'prix'} disabled={enProd} style={{ width: 70 }}
+                             onBlur={(e) => String(e.target.value) !== String(v.prixVente ?? '') && majVisuel(v.id, { prixVente: e.target.value })} /> € / mug
+                    </label>
+                    {!enProd && visuels.length > 1 && <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Retirer ce visuel" onClick={() => retirerVisuel(v)}><Trash2 /></button>}
+                  </div>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                    Mug :
+                    {Object.entries(MUGS).map(([m, l]) => (
+                      <button key={m} type="button" disabled={!!busy || enProd} className={`btn btn-sm ${v.mug === m ? 'btn-primary' : 'btn-secondary'}`}
+                              onClick={() => majVisuel(v.id, m === 'bicolore' && !v.couleur ? { mug: m, couleur: COMBOS[0][1], couleurNom: COMBOS[0][0] } : { mug: m })}>{l}</button>
+                    ))}
+                    {v.mug === 'bicolore' && COMBOS.map(([n, c]) => (
+                      <button key={c} type="button" title={n} disabled={!!busy || enProd} onClick={() => majVisuel(v.id, { couleur: c, couleurNom: n })}
+                              style={{ width: 22, height: 22, borderRadius: '50%', background: c, border: v.couleur === c ? '3px solid #222' : '1px solid #ccc', cursor: 'pointer' }} />
+                    ))}
+                    <span style={{ width: 10 }} />Logo :
+                    {[['centre', 'centré'], ['gauche', 'gauche'], ['droite', 'droite']].map(([p, l]) => (
+                      <button key={p} type="button" disabled={!!busy || enProd} className={`btn btn-sm ${(v.position || 'centre') === p ? 'btn-primary' : 'btn-secondary'}`} onClick={() => majVisuel(v.id, { position: p })}>{l}</button>
+                    ))}
+                  </div>
+                  {!enProd && (
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input type="file" accept=".pdf,.png,.jpg,.jpeg" disabled={!!busy} onChange={(e) => { const fi = e.target.files?.[0] || null; setFichiers((x) => ({ ...x, [v.id]: fi })); }} />
+                      <button type="button" className="btn btn-primary btn-sm" disabled={!fichiers[v.id] || !!busy} onClick={() => fabriquer(v, k)}>
+                        {busy === v.id && etape ? <><LoaderCircle className="spin" />{etape}</> : <><Upload />{v.pieces?.length ? 'Refaire la maquette' : 'Fabriquer la maquette'}</>}
+                      </button>
+                    </div>
+                  )}
+                  {v.pieces?.length > 0 && (
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      {v.pieces.map((p) => { const [l, I] = PIECES[p.type] || [p.type, FileText]; return (
+                        <a key={p.i} className="btn btn-secondary btn-sm" href={`/api/bat/${bat.id}/pieces/${p.i}`} target="_blank" rel="noreferrer" title={p.nom}><I />{l}</a>
+                      ); })}
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
-              Logo :
-              {[['centre', 'centré'], ['gauche', 'côté gauche'], ['droite', 'côté droit']].map(([k, l]) => (
-                <button key={k} type="button" disabled={busy || enProd} className={`btn btn-sm ${position === k ? 'btn-primary' : 'btn-secondary'}`} onClick={() => enregistrer({ position: k })}>{l}</button>
-              ))}
-            </div>
-            {!enProd && (
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <input type="file" accept=".pdf,.png,.jpg,.jpeg" disabled={busy} onChange={(e) => setFichier(e.target.files?.[0] || null)} />
-                <button type="button" className="btn btn-primary btn-sm" disabled={!fichier || busy} onClick={fabriquer}>
-                  {busy && etape ? <><LoaderCircle className="spin" />{etape}</> : <><Upload />{bat.pieces?.length ? 'Refaire la maquette' : 'Fabriquer la maquette'}</>}
-                </button>
-              </div>
-            )}
-            <p className="muted" style={{ fontSize: '.78rem', margin: 0 }}>Fichier de marquage seul (pas le gabarit) : réduit si besoin pour tenir dans 200 × 97 mm. Gardez la fenêtre ouverte ~30 s.</p>
-            {bat.pieces?.length > 0 && (
-              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                {bat.pieces.map((p) => { const [l, I] = PIECES[p.type] || [p.type, FileText]; return (
-                  <a key={p.i} className="btn btn-secondary btn-sm" href={`/api/bat/${bat.id}/pieces/${p.i}`} target="_blank" rel="noreferrer" title={p.nom}><I />{l}</a>
-                ); })}
-              </div>
-            )}
+            ))}
+            {!enProd && <div><button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={ajouterVisuel}><Plus />Ajouter un visuel</button></div>}
+            <p className="muted" style={{ fontSize: '.78rem', margin: 0 }}>Fichier de marquage seul (pas le gabarit) : réduit si besoin pour tenir dans 200 × 97 mm. Gardez la fenêtre ouverte ~30 s par maquette.</p>
           </div>
         </section>
 
@@ -253,7 +268,7 @@ export default function BatClient({ batId, onClose, onChange }) {
                   <input type="checkbox" checked={port} onChange={(e) => setPort(e.target.checked)} /> Ajouter le port (grille 36 mugs, franco dès 1008)
                 </label>
                 <div><button type="button" className="btn btn-secondary btn-sm" disabled={busy || !bat.plClientId} onClick={creerAR}><Send />Créer l’AR</button></div>
-                {(!f.prixVente || !bat.quantite) && <p className="muted" style={{ fontSize: '.78rem', margin: 0 }}>Renseignez la quantité et le prix de vente (« Modifier la commande »).</p>}
+                {(!bat.quantite || (!f.prixVente && visuels.some((v) => v.prixVente == null))) && <p className="muted" style={{ fontSize: '.78rem', margin: 0 }}>Renseignez les quantités et le prix de vente (commande ou visuel).</p>}
               </div>
             )}
           </section>

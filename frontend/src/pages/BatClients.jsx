@@ -65,7 +65,7 @@ export default function BatClients() {
         ) : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>BAT</th><th>Client</th><th>Mug</th><th className="num">Qté</th><th className="num">Prix</th><th>Maquette</th><th>AR</th><th>Validation</th><th>Créé</th><th aria-label="Actions" /></tr></thead>
+              <thead><tr><th>BAT</th><th>Client</th><th>Visuels</th><th className="num">Qté</th><th className="num">Prix</th><th>Maquette</th><th>AR</th><th>Validation</th><th>Créé</th><th aria-label="Actions" /></tr></thead>
               <tbody>
                 {visibles.map((b) => {
                   const f = b.brouillon?.form || {};
@@ -74,10 +74,11 @@ export default function BatClients() {
                     <tr key={b.id} className="row-link" onClick={() => setOuvert(b.id)} style={{ cursor: 'pointer' }}>
                       <td className="mono strong">BAT-{b.id}</td>
                       <td><div className="strong">{f.client}</div>{f.nom && <div className="muted">{f.nom}</div>}</td>
-                      <td>{MUGS[b.mug] || b.mug}{b.mug === 'bicolore' && b.couleurNom ? ` ${b.couleurNom.toLowerCase()}` : ''}</td>
+                      <td>{(b.visuels || []).length > 1 ? `${b.visuels.length} visuels` : (() => { const v = b.visuels?.[0] || {}; return `${MUGS[v.mug] || 'Blanc'}${v.mug === 'bicolore' && v.couleurNom ? ` ${v.couleurNom.toLowerCase()}` : ''}`; })()}</td>
                       <td className="num tnum">{fmtNumber(b.quantite)}</td>
                       <td className="num tnum">{f.prixVente ? fmtEuro(Number(String(f.prixVente).replace(',', '.'))) : '—'}</td>
-                      <td>{b.pieces?.length ? <span className="badge badge-success">Prête</span> : <span className="badge badge-warning">À faire</span>}</td>
+                      <td>{(() => { const vs = b.visuels || []; const ok = vs.filter((v) => v.pieces?.length).length;
+                        return ok && ok === vs.length ? <span className="badge badge-success">Prête</span> : <span className="badge badge-warning">{ok ? `${ok}/${vs.length}` : 'À faire'}</span>; })()}</td>
                       <td>{b.arNumero ? <span className="mono">{b.arNumero}</span> : <span className="muted">—</span>}</td>
                       <td>
                         {b.commandeId

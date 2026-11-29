@@ -352,6 +352,7 @@ model BatCommande {
   commandeId            Int?      @unique // commande de production créée à la validation
   brouillon             String?   // JSON { form, livraison } : champs du formulaire de commande
   quantite              Int       @default(0)
+  visuels               String?   // JSON [{ id, nom, quantite, mug, couleur, couleurNom, position, prixVente, pieces[] }]
   mug                   String    @default("blanc") // blanc | mat | bicolore
   couleur               String?   // bicolore : couleur intérieur + anse (#hex)
   couleurNom            String?

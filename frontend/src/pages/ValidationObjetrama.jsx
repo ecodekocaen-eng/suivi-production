@@ -74,6 +74,7 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
   const [d, setD] = useState(null);
   const [erreur, setErreur] = useState('');
   const [onglet, setOnglet] = useState(null);
+  const [visuel, setVisuel] = useState(0);
   const [nom, setNom] = useState('');
   const [accord, setAccord] = useState(false);
   const [modif, setModif] = useState(false);
@@ -102,7 +103,9 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
 
   const v = d.validation;
   const valide = v.statut === 'VALIDE';
-  const pieceVue = d.pieces.find((p) => p.type === onglet);
+  const multi = (d.visuels || []).length > 1;
+  const piecesVues = d.visuels?.length ? (d.visuels[visuel]?.pieces || []) : d.pieces;
+  const pieceVue = piecesVues.find((p) => p.type === onglet) || piecesVues[0];
   const urlPiece = (p, dl) => `${apiBase}/${jeton}/pieces/${p.i}${dl ? '?telecharger=1' : ''}`;
 
   return (
@@ -122,11 +125,19 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
 
         <section className="vb-carte">
           <h2 className="vb-etape"><b>1</b>Le BAT</h2>
-          {d.pieces.length === 0 ? <p className="vb-sous">Le visuel est en cours de préparation.</p> : (
+          {multi && (
+            <div className="vb-onglets" role="tablist" aria-label="Visuels" style={{ marginBottom: 10 }}>
+              {d.visuels.map((v, k) => (
+                <button key={k} type="button" role="tab" className="vb-onglet" aria-selected={k === visuel} onClick={() => setVisuel(k)}
+                        style={k === visuel ? {} : { background: '#f5f5f7' }}>{v.nom} · {v.quantite} mug{v.quantite > 1 ? 's' : ''}{v.mug && v.mug !== 'Blanc' ? ` · ${v.mug}` : ''}</button>
+              ))}
+            </div>
+          )}
+          {piecesVues.length === 0 ? <p className="vb-sous">Le visuel est en cours de préparation.</p> : (
             <>
               <div className="vb-onglets" role="tablist">
-                {d.pieces.map((p) => (
-                  <button key={p.i} type="button" role="tab" className="vb-onglet" aria-selected={p.type === onglet} onClick={() => setOnglet(p.type)}>{ONGLETS[p.type] || p.nom}</button>
+                {piecesVues.map((p) => (
+                  <button key={p.i} type="button" role="tab" className="vb-onglet" aria-selected={p.i === pieceVue?.i} onClick={() => setOnglet(p.type)}>{ONGLETS[p.type] || p.nom}</button>
                 ))}
               </div>
               {pieceVue && (
