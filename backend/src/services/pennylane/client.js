@@ -15,7 +15,7 @@ export class PennylaneError extends Error {
   }
 }
 
-export async function pl(chemin, { method = 'GET', query, body } = {}) {
+export async function pl(chemin, { method = 'GET', query, body, essais = 3 } = {}) {
   if (!pennylaneConfigure()) throw new PennylaneError(503, 'Pennylane non configuré (PENNYLANE_API_TOKEN manquant).');
   const url = new URL(BASE + chemin);
   for (const [k, v] of Object.entries(query || {})) {
@@ -33,6 +33,12 @@ export async function pl(chemin, { method = 'GET', query, body } = {}) {
   const texte = await res.text();
   let data = null;
   try { data = texte ? JSON.parse(texte) : null; } catch { data = texte; }
+  // Trop de requêtes : on patiente (Retry-After ou 1 s, 2 s) puis on réessaie.
+  if (res.status === 429 && essais > 1) {
+    const attente = Math.min(Number(res.headers.get('retry-after')) * 1000 || (4 - essais) * 1000, 5000);
+    await new Promise((r) => setTimeout(r, attente));
+    return pl(chemin, { method, query, body, essais: essais - 1 });
+  }
   if (!res.ok) {
     const msg = (data && (data.message || data.error)) || `Pennylane : erreur ${res.status}`;
     throw new PennylaneError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg), data);

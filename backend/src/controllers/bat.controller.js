@@ -245,20 +245,29 @@ export async function creerLien(req, res) {
 }
 
 // ── Pennylane : clients (menu déroulant) et AR ────────────────
-let cacheClients = { t: 0, liste: [] };
+// Recherche directe dans Pennylane (nom qui commence par…, ou SIRET / SIREN exact) :
+// pas de liste complète en mémoire, qui était tronquée et déclenchait la limite de requêtes.
+const fiche = (c) => ({
+  id: String(c.id), nom: c.name || c.label || [c.first_name, c.last_name].filter(Boolean).join(' '),
+  siret: c.reg_no || c.siret || c.siren || '', tva: c.vat_number || '',
+  ville: c.billing_address?.city || c.address?.city || '', cp: c.billing_address?.postal_code || '',
+});
 export async function clientsPennylane(req, res) {
   if (!pennylaneConfigure()) return res.status(503).json({ error: 'Pennylane non configuré.' });
-  if (Date.now() - cacheClients.t > 10 * 60 * 1000 || req.query.rafraichir) {
-    const brut = await plTous('/customers', {}, 3000);
-    cacheClients = { t: Date.now(), liste: brut.map((c) => ({
-      id: String(c.id), nom: c.name || c.label || [c.first_name, c.last_name].filter(Boolean).join(' '),
-      siret: c.reg_no || c.siret || c.siren || '', tva: c.vat_number || '',
-      ville: c.billing_address?.city || c.address?.city || '', cp: c.billing_address?.postal_code || '',
-    })).filter((c) => c.nom).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')) };
+  const brut = String(req.query.q || '').trim();
+  if (brut.length < 2) return res.json({ clients: [], total: 0, aide: 'Tapez au moins 2 lettres du nom ou le SIRET.' });
+  const variantes = [...new Set([brut, brut.toUpperCase(), brut.charAt(0).toUpperCase() + brut.slice(1).toLowerCase(), brut.toLowerCase()])];
+  const filtres = variantes.map((v) => [{ field: 'name', operator: 'start_with', value: v }]);
+  const chiffres = brut.replace(/\s/g, '');
+  if (/^\d{9,14}$/.test(chiffres)) filtres.push([{ field: 'reg_no', operator: 'eq', value: chiffres }], [{ field: 'reg_no', operator: 'eq', value: chiffres.slice(0, 9) }]);
+  const vus = new Map();
+  for (const filter of filtres) {
+    try {
+      const r = await pl('/customers', { query: { limit: 50, filter } });
+      for (const c of r?.items || []) vus.set(String(c.id), fiche(c));
+    } catch (e) { if (e.status === 429) break; }
   }
-  const q = String(req.query.q || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
-  const norme = (s) => String(s).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
-  const liste = q ? cacheClients.liste.filter((c) => norme(`${c.nom} ${c.siret} ${c.ville} ${c.cp}`).includes(q)) : cacheClients.liste;
+  const liste = [...vus.values()].sort((x, y) => x.nom.localeCompare(y.nom, 'fr'));
   res.json({ clients: liste.slice(0, 50), total: liste.length });
 }
 

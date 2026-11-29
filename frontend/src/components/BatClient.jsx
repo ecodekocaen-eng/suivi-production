@@ -29,23 +29,26 @@ function ClientPennylane({ bat, onChoisi }) {
   useEffect(() => {
     if (!ouvert) return undefined;
     clearTimeout(minuterie.current);
+    if (q.trim().length < 2) { setListe('aide'); return undefined; }
+    setListe(null);
     minuterie.current = setTimeout(() => {
-      api.get(`/bat/pennylane/clients?q=${encodeURIComponent(q)}`).then((r) => setListe(r.clients)).catch(() => setListe([]));
-    }, 250);
+      api.get(`/bat/pennylane/clients?q=${encodeURIComponent(q.trim())}`).then((r) => setListe(r.clients)).catch(() => setListe([]));
+    }, 350);
     return () => clearTimeout(minuterie.current);
   }, [q, ouvert]);
   return (
     <div style={{ position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Search size={14} />
-        <input type="text" value={ouvert ? q : (bat?.plClientNom || '')} placeholder="Client Pennylane (nom, SIRET, ville)…"
+        <input type="text" value={ouvert ? q : (bat?.plClientNom || '')} placeholder="Client Pennylane : début du nom ou SIRET…"
                onFocus={() => { setOuvert(true); setQ(''); }} onBlur={() => setTimeout(() => setOuvert(false), 200)} onChange={(e) => setQ(e.target.value)} style={{ width: '100%' }} />
       </div>
       {bat?.plClientSiret && !ouvert && <div className="muted" style={{ fontSize: '.78rem' }}>SIRET {bat.plClientSiret}</div>}
       {ouvert && (
         <div className="card" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, maxHeight: 260, overflow: 'auto', marginTop: 4, padding: 4 }}>
-          {liste === null ? <div className="muted" style={{ padding: 8 }}>Chargement…</div>
-            : liste.length === 0 ? <div className="muted" style={{ padding: 8 }}>Aucun client trouvé</div>
+          {liste === 'aide' ? <div className="muted" style={{ padding: 8 }}>Tapez le début du nom (au moins 2 lettres) ou le SIRET.</div>
+            : liste === null ? <div className="muted" style={{ padding: 8 }}>Recherche dans Pennylane…</div>
+            : liste.length === 0 ? <div className="muted" style={{ padding: 8 }}>Aucun client dont le nom commence par « {q.trim()} ». Essayez le SIRET, ou le nom exact tel qu’écrit dans Pennylane.</div>
               : liste.map((c) => (
                 <button key={c.id} type="button" className="btn btn-ghost btn-sm" style={{ display: 'block', width: '100%', textAlign: 'left', height: 'auto', padding: '6px 8px' }}
                         onMouseDown={() => onChoisi(c)}>
