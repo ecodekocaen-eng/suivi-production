@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2, Film, ClipboardList, PackagePlus } from 'lucide-react';
+import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2, Film, ClipboardList, PackagePlus, Pencil, Upload } from 'lucide-react';
 import { api } from '../api.js';
 import { fmtDateTime, fmtEuro, fmtNumber } from '../format.js';
 import { PageHeader, EmptyState, SearchInput, Loading, usePageTitle } from '../ui/bits.jsx';
@@ -36,6 +36,47 @@ function Pieces({ commande }) {
         );
       })}
     </div>
+  );
+}
+
+function Modifier({ commande, onClose, onSaved }) {
+  const toast = useToast();
+  const [sortie, setSortie] = useState(commande.sortieSouhaitee || '');
+  const [fichier, setFichier] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const valide = commande.validation === 'VALIDE';
+  const enregistrer = async () => {
+    setBusy(true);
+    try {
+      if ((sortie || null) !== (commande.sortieSouhaitee || null)) await api.patch(`/objetrama/${commande.id}`, { sortieSouhaitee: sortie || null });
+      if (fichier) {
+        const lien = await api.post(`/objetrama/${commande.id}/remplacement/lien`, { nom: fichier.name });
+        const r = await fetch(lien.url, { method: 'PUT', headers: lien.entetes, body: fichier });
+        if (!r.ok) throw new Error(`Envoi du fichier impossible (${r.status})`);
+        await api.post(`/objetrama/${commande.id}/remplacement`, { pathname: lien.pathname, nom: fichier.name });
+        toast.success('Fichier remplacé : le Mac refait le fichier d’impression, le BAT 3D et la vidéo (10 min max).');
+      } else toast.success('Enregistré.');
+      onSaved();
+    } catch (e) { toast.error(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={`Modifier la commande ${commande.numero}`} description={commande.clientFinal} icon={<Pencil />} onClose={onClose} busy={busy}
+           footer={<><button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Annuler</button>
+             <button type="button" className="btn btn-primary" onClick={enregistrer} disabled={busy}>{busy ? <LoaderCircle className="spin" /> : null}Enregistrer</button></>}>
+      <div className="field">
+        <label htmlFor="obj-sortie">Date de sortie (délai express)</label>
+        <input id="obj-sortie" type="date" value={sortie} onChange={(e) => setSortie(e.target.value)} />
+        <p className="muted" style={{ fontSize: '.82rem' }}>Vide : 10 jours ouvrés après la validation du BAT.{commande.commandeId ? ' La commande de production est mise à jour aussi.' : ''}</p>
+      </div>
+      <div className="field" style={{ marginTop: 16 }}>
+        <label htmlFor="obj-fichier">Remplacer le fichier de marquage</label>
+        <input id="obj-fichier" type="file" accept=".pdf,.png,.jpg,.jpeg" disabled={valide} onChange={(e) => setFichier(e.target.files?.[0] || null)} />
+        <p className="muted" style={{ fontSize: '.82rem' }}>{valide
+          ? 'BAT déjà validé : modifiez directement la commande de production.'
+          : 'Le fichier de marquage seul (comme le PROD d’OBJETRAMA), pas le gabarit : le Mac le pose dans le gabarit (200 × 97 mm max) et refait le BAT 3D et la vidéo. Si le client avait demandé une modification, son BAT redevient « à valider ».'}</p>
+        {commande.aRefaire && <p style={{ fontSize: '.82rem' }}>⟳ Nouveau fichier « {commande.aRefaire.nom} » en cours de traitement par le Mac.</p>}
+      </div>
+    </Modal>
   );
 }
 
@@ -100,6 +141,7 @@ export default function Objetrama() {
   const [filtre, setFiltre] = useState('');
   const [apercu, setApercu] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [modif, setModif] = useState(null);
 
   const load = async () => setData(await api.get('/objetrama'));
   useEffect(() => { load().catch((e) => toast.error(e.message)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -186,7 +228,7 @@ export default function Objetrama() {
                         <div className="strong">{c.clientFinal}</div>
                         {(c.alertes?.length > 0 || c.message) && <div className="muted" style={{ fontSize: '.8rem' }}>{[...(c.alertes || []), c.message].filter(Boolean).join(' · ')}</div>}
                       </td>
-                      <td><Pieces commande={c} /></td>
+                      <td><Pieces commande={c} />{c.aRefaire && <div className="muted" style={{ fontSize: '.78rem', marginTop: 4 }}>⟳ nouveau fichier en traitement</div>}{c.sortieSouhaitee && <div style={{ fontSize: '.78rem', marginTop: 4 }}>⚡ sortie le {c.sortieSouhaitee.split('-').reverse().join('/')}</div>}</td>
                       <td className="num tnum">{fmtNumber(c.quantite)}</td>
                       <td>
                         <span className={`badge ${s.cls}`}>{s.label}</span>{' '}
@@ -203,6 +245,7 @@ export default function Objetrama() {
                       <td className="muted">{fmtDateTime(c.createdAt)}</td>
                       <td className="num" style={{ whiteSpace: 'nowrap' }}>
                         <button className="btn btn-ghost btn-sm" onClick={() => setApercu(c)} title="Aperçu de l’AR"><Eye />Aperçu</button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setModif(c)} title="Date express, remplacement du fichier"><Pencil />Modifier</button>
                         {c.commandeId
                           ? <Link className="btn btn-ghost btn-sm" to={`/commandes/${c.commandeId}`} title="Ouvrir la commande de production"><ClipboardList />Commande</Link>
                           : <button className="btn btn-ghost btn-sm" disabled={busy === c.id} onClick={() => creerCommande(c)} title="Créer la commande dans le suivi de production"><PackagePlus />Créer la commande</button>}
@@ -223,6 +266,7 @@ export default function Objetrama() {
         )}
       </div>
       {apercu && <Apercu commande={apercu} onClose={() => setApercu(null)} />}
+      {modif && <Modifier commande={modif} onClose={() => setModif(null)} onSaved={() => { setModif(null); load().catch(() => {}); }} />}
     </>
   );
 }

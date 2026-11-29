@@ -69,7 +69,8 @@ export async function creerCommandeObjetrama(rec, userId) {
   const typeMug = OBJ_COMMANDE.typeMug[article] || OBJ_COMMANDE.typeMug['671375'];
   const impressions = pieces.filter((p) => p.type === 'impression');
   const valideLe = rec.validationLe ? new Date(rec.validationLe) : new Date();
-  const sortie = plusJoursOuvres(valideLe, OBJ_COMMANDE.joursOuvres);
+  // Date choisie à la main (délai express) sinon délai standard de l'AR.
+  const sortie = rec.sortieSouhaitee ? new Date(`${rec.sortieSouhaitee}T12:00:00Z`) : plusJoursOuvres(valideLe, OBJ_COMMANDE.joursOuvres);
 
   // Une ligne par fichier d'impression (nominatif : plusieurs fichiers), sinon une ligne unique.
   const quantite = rec.quantite || lignesBC.reduce((s, l) => s + (Number(l.qte) || 0), 0);

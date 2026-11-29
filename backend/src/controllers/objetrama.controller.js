@@ -55,7 +55,8 @@ const lirePieces = (r) => { try { return JSON.parse(r.pieces || '[]'); } catch {
 const vue = (r) => {
   let d = {};
   try { d = JSON.parse(r.donnees || '{}'); } catch { /* données illisibles */ }
-  return { ...r, donnees: undefined, pieces: lirePieces(r).map(({ type, nom, taille, contentType }, i) => ({ i, type, nom, taille, contentType })), lignes: d.lignes || [], livraison: d.livraison, bat: d.bat, alertes: d.alertes || [], position: d.position, dossier: d.dossier };
+  let aRefaire = null; try { aRefaire = r.aRefaire ? JSON.parse(r.aRefaire) : null; } catch { /* rien */ }
+  return { ...r, aRefaire: aRefaire && { nom: aRefaire.nom, le: aRefaire.le }, donnees: undefined, pieces: lirePieces(r).map(({ type, nom, taille, contentType }, i) => ({ i, type, nom, taille, contentType })), lignes: d.lignes || [], livraison: d.livraison, bat: d.bat, alertes: d.alertes || [], position: d.position, dossier: d.dossier };
 };
 
 export async function lister(req, res) {
@@ -150,4 +151,75 @@ export async function creerCommande(req, res) {
   if (!rec) return res.status(404).json({ error: 'Commande introuvable.' });
   const { commande, existante } = await creerCommandeObjetrama(rec, req.user.id);
   res.json({ commande: { id: commande.id, reference: commande.reference }, existante });
+}
+
+// ── Modifications à la main (ADMIN) ───────────────────────────
+const dateFr = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s.split('-').reverse().join('/') : null;
+
+// Date de sortie souhaitée (délai express) : { sortieSouhaitee: 'AAAA-MM-JJ' | null }.
+// Reprise à la création de la commande ; si la commande existe déjà, sa date de sortie est mise à jour aussi.
+export async function modifier(req, res) {
+  const rec = await prisma.arObjetrama.findUnique({ where: { id: Number(req.params.id) } });
+  if (!rec) return res.status(404).json({ error: 'Commande introuvable.' });
+  const v = req.body?.sortieSouhaitee || null;
+  if (v && !dateFr(v)) return res.status(400).json({ error: 'Date invalide.' });
+  const r = await prisma.arObjetrama.update({ where: { id: rec.id }, data: { sortieSouhaitee: v } });
+  if (v && rec.commandeId) {
+    await prisma.commande.update({ where: { id: rec.commandeId }, data: { dateSortieTexte: dateFr(v), dateLivraison: new Date(`${v}T12:00:00Z`) } }).catch(() => {});
+  }
+  res.json({ commande: vue(r) });
+}
+
+// Remplacement du fichier de marquage, étape 1 : lien d'envoi direct (le fichier ne passe pas par le serveur).
+export async function lienRemplacement(req, res) {
+  if (STORAGE_DRIVER !== 'blob') return res.status(400).json({ error: 'Stockage Blob requis.' });
+  const rec = await prisma.arObjetrama.findUnique({ where: { id: Number(req.params.id) } });
+  if (!rec) return res.status(404).json({ error: 'Commande introuvable.' });
+  if (rec.validation === 'VALIDE') return res.status(409).json({ error: 'BAT déjà validé : modifiez directement la commande de production.' });
+  const nom = nomPiece(req.body?.nom);
+  const mime = MIME[extPiece(nom)];
+  if (!mime || mime.startsWith('video/')) return res.status(400).json({ error: 'Fichier PDF, PNG ou JPG attendu.' });
+  const { issueSignedToken, presignUrl } = await import('@vercel/blob');
+  const pathname = `${BLOB_PREFIX}objetrama/${rec.numero}/remplacement/${Date.now()}-${nom}`;
+  const jeton = await issueSignedToken({ pathname, operations: ['put'], validUntil: Date.now() + 30 * 60 * 1000, allowedContentTypes: [mime], maximumSizeInBytes: 300 * 1024 * 1024 });
+  const { presignedUrl } = await presignUrl(jeton, { pathname, operation: 'put', allowOverwrite: true, addRandomSuffix: false });
+  const storeId = (process.env.BLOB_STORE_ID || (process.env.BLOB_READ_WRITE_TOKEN || '').split('_')[3] || '').replace(/^store_/, '');
+  res.json({ pathname, url: presignedUrl, entetes: { 'x-api-version': '12', 'x-vercel-blob-store-id': storeId, 'x-vercel-blob-access': 'private', 'x-content-type': mime } });
+}
+
+// Étape 2 : le fichier est inscrit « à refaire » ; le Mac le pose dans le gabarit et refait BAT 3D + vidéo.
+export async function remplacer(req, res) {
+  const rec = await prisma.arObjetrama.findUnique({ where: { id: Number(req.params.id) } });
+  if (!rec) return res.status(404).json({ error: 'Commande introuvable.' });
+  if (rec.validation === 'VALIDE') return res.status(409).json({ error: 'BAT déjà validé : modifiez directement la commande de production.' });
+  const key = String(req.body?.pathname || '');
+  if (!key.startsWith(`${BLOB_PREFIX}objetrama/${rec.numero}/remplacement/`)) return res.status(400).json({ error: 'Fichier invalide.' });
+  let infos;
+  try { infos = await infosFichier(key); } catch { return res.status(404).json({ error: 'Fichier non reçu par le stockage.' }); }
+  const r = await prisma.arObjetrama.update({ where: { id: rec.id }, data: {
+    aRefaire: JSON.stringify({ key, nom: nomPiece(req.body?.nom), taille: infos.taille, le: new Date().toISOString() }),
+    // le client avait demandé une modification : le nouveau BAT est de nouveau à valider
+    ...(rec.validation === 'MODIFS' ? { validation: 'EN_ATTENTE' } : {}),
+  } });
+  res.json({ commande: vue(r) });
+}
+
+// ── Côté Mac : fichiers remplacés à retraiter ─────────────────
+export async function aRefaire(req, res) {
+  const liste = await prisma.arObjetrama.findMany({ where: { aRefaire: { not: null } } });
+  const out = [];
+  for (const r of liste) {
+    let a; try { a = JSON.parse(r.aRefaire); } catch { continue; }
+    out.push({ numero: r.numero, nom: a.nom, le: a.le, url: await lienLecture(a.key) });
+  }
+  res.json({ commandes: out });
+}
+
+export async function refait(req, res) {
+  const rec = await prisma.arObjetrama.findUnique({ where: { numero: String(req.params.numero) } });
+  if (!rec) return res.status(404).json({ error: 'Commande inconnue.' });
+  const le = req.body?.le;
+  let a = {}; try { a = JSON.parse(rec.aRefaire || '{}'); } catch { /* rien */ }
+  if (!le || a.le === le) await prisma.arObjetrama.update({ where: { id: rec.id }, data: { aRefaire: null } });
+  res.json({ ok: true });
 }

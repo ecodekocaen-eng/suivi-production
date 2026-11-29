@@ -328,6 +328,8 @@ model ArObjetrama {
   pieces      String? // JSON [{type, nom, key, taille, contentType}] : BAT, BAT 3D, fichier d’impression
   lienJeton   String?  @unique // lien de validation envoyé au client
   commandeId  Int?     // commande de production créée (ou retrouvée) après validation du BAT
+  sortieSouhaitee String? // date de sortie choisie à la main (express), reprise à la création de la commande
+  aRefaire    String?  // JSON { key, nom, le } : fichier remplacé à la main, en attente de retraitement par le Mac
   validation  String?  // EN_ATTENTE | VALIDE | MODIFS
   validationPar String?
   validationLe  DateTime?

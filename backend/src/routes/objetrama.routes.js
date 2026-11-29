@@ -13,6 +13,8 @@ export const agentObjetramaRoutes = Router();
 agentObjetramaRoutes.use(requireAgentObjetrama);
 agentObjetramaRoutes.post('/commandes', asyncHandler(c.recevoir));
 agentObjetramaRoutes.post('/commandes/:numero/pieces/lien', asyncHandler(c.lienPiece));
+agentObjetramaRoutes.get('/a-refaire', asyncHandler(c.aRefaire));
+agentObjetramaRoutes.post('/commandes/:numero/refait', asyncHandler(c.refait));
 agentObjetramaRoutes.post('/commandes/:numero/pieces/confirmer', asyncHandler(c.confirmerPiece));
 
 const router = Router();
@@ -23,4 +25,7 @@ router.post('/:id/ar', asyncHandler(c.creer));
 router.get('/:id/pieces/:i', asyncHandler(c.voirPiece));
 router.post('/:id/lien', asyncHandler(creerLien));
 router.post('/:id/commande', asyncHandler(c.creerCommande));
+router.patch('/:id', asyncHandler(c.modifier));
+router.post('/:id/remplacement/lien', asyncHandler(c.lienRemplacement));
+router.post('/:id/remplacement', asyncHandler(c.remplacer));
 export default router;
