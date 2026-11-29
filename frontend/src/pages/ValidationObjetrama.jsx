@@ -9,7 +9,7 @@ import { useParams } from 'react-router-dom';
 const eur = (n) => (Number(n) || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const date = (s) => (s ? new Date(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const heure = (s) => (s ? new Date(s).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }) : '');
-const ONGLETS = { bat3d: 'Rendu 3D du mug', impression: 'Fichier d’impression' };
+const ONGLETS = { video: 'Vidéo 3D', bat3d: 'Rendu 3D (6 vues)', impression: 'Fichier d’impression' };
 
 async function appel(chemin, corps) {
   const r = await fetch(`/api/public/validation/${chemin}`, corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : {});
@@ -81,7 +81,7 @@ export default function ValidationObjetrama() {
   useEffect(() => {
     document.title = 'Validation de BAT · MY SUBLI';
     const m = document.createElement('meta'); m.name = 'robots'; m.content = 'noindex'; document.head.appendChild(m);
-    appel(jeton).then((x) => { setD(x); setOnglet(x.pieces.find((p) => p.type === 'bat3d') ? 'bat3d' : x.pieces[0]?.type); }).catch((e) => setErreur(e.message));
+    appel(jeton).then((x) => { setD(x); setOnglet((['video', 'bat3d', 'impression'].find((t) => x.pieces.some((p) => p.type === t)))); }).catch((e) => setErreur(e.message));
     return () => m.remove();
   }, [jeton]);
 
@@ -128,7 +128,9 @@ export default function ValidationObjetrama() {
               </div>
               {pieceVue && (
                 <>
-                  {pieceVue.contentType === 'application/pdf'
+                  {pieceVue.contentType.startsWith('video/')
+                    ? <video key={pieceVue.i} className="vb-vue" style={{ objectFit: 'contain', background: '#fff' }} src={urlPiece(pieceVue)} autoPlay muted loop playsInline controls />
+                    : pieceVue.contentType === 'application/pdf'
                     ? <iframe className="vb-vue" title={ONGLETS[pieceVue.type]} src={`${urlPiece(pieceVue)}#view=FitH&toolbar=0`} />
                     : <img className="vb-vue" style={{ objectFit: 'contain' }} alt={ONGLETS[pieceVue.type]} src={urlPiece(pieceVue)} />}
                   <div className="vb-liens">

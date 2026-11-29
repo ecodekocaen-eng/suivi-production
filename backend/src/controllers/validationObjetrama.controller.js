@@ -8,8 +8,9 @@ import { prisma } from '../prisma.js';
 import { readStream } from '../storage.js';
 import { pl, pennylaneConfigure } from '../services/pennylane/client.js';
 import { construireAR } from '../services/pennylane/arObjetrama.js';
+import { lienLecture } from './objetrama.controller.js';
 
-const VISIBLES = ['bat3d', 'impression']; // le BAT OBJETRAMA est leur propre document : pas remontré
+const VISIBLES = ['video', 'bat3d', 'impression']; // le BAT OBJETRAMA est leur propre document : pas remontré
 const lirePieces = (r) => { try { return JSON.parse(r.pieces || '[]'); } catch { return []; } };
 const prix = (s) => Number(String(s ?? '0').replace(/\s/g, '').replace(',', '.')) || 0;
 const texteRiche = (d) => {
@@ -75,6 +76,7 @@ export async function piece(req, res) {
   const rec = await parJeton(req.params.jeton);
   const p = rec && lirePieces(rec)[Number(req.params.i)];
   if (!p || !VISIBLES.includes(p.type)) return res.status(404).json({ error: 'Fichier introuvable.' });
+  if (p.contentType.startsWith('video/') && !req.query.telecharger) return res.redirect(302, await lienLecture(p.key));
   const flux = await readStream({ key: p.key });
   res.setHeader('Content-Type', p.contentType);
   res.setHeader('Content-Disposition', `${req.query.telecharger ? 'attachment' : 'inline'}; filename="${p.nom}"`);

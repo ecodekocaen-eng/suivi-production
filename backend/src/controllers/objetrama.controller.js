@@ -72,8 +72,8 @@ export async function creer(req, res) {
 }
 
 // ── Pièces de la commande (BAT OBJETRAMA, BAT 3D, fichier d'impression) ─────
-const TYPES_PIECE = ['bat3d', 'bat', 'impression'];
-const MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+const TYPES_PIECE = ['video', 'bat3d', 'bat', 'impression'];
+const MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', mp4: 'video/mp4' };
 
 const nomPiece = (n) => String(n || '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120);
 const extPiece = (n) => (n.split('.').pop() || '').toLowerCase();
@@ -121,10 +121,18 @@ export async function voirPiece(req, res) {
   const rec = await prisma.arObjetrama.findUnique({ where: { id: Number(req.params.id) } });
   const p = rec && lirePieces(rec)[Number(req.params.i)];
   if (!p) return res.status(404).json({ error: 'Fichier introuvable.' });
+  if (p.contentType.startsWith('video/')) return res.redirect(302, await lienLecture(p.key));
   const flux = await readStream({ key: p.key });
   res.setHeader('Content-Type', p.contentType);
   res.setHeader('Content-Disposition', `inline; filename="${p.nom}"`);
   res.setHeader('Cache-Control', 'private, max-age=300');
   flux.on('error', () => res.destroy());
   flux.pipe(res);
+}
+
+// Lien de lecture signé et temporaire (vidéos : le stockage gère la lecture par morceaux qu'exige Safari).
+export async function lienLecture(key) {
+  const { issueSignedToken, presignUrl } = await import('@vercel/blob');
+  const jeton = await issueSignedToken({ pathname: key, operations: ['get'], validUntil: Date.now() + 2 * 60 * 60 * 1000 });
+  return (await presignUrl(jeton, { pathname: key, operation: 'get', access: 'private' })).presignedUrl;
 }

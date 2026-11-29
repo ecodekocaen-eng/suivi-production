@@ -5,7 +5,7 @@
 //  vérifie, on prévisualise et on relance si besoin.
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2 } from 'lucide-react';
+import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2, Film } from 'lucide-react';
 import { api } from '../api.js';
 import { fmtDateTime, fmtEuro, fmtNumber } from '../format.js';
 import { PageHeader, EmptyState, SearchInput, Loading, usePageTitle } from '../ui/bits.jsx';
@@ -13,6 +13,7 @@ import { useConfirm, useToast } from '../ui/feedback.jsx';
 import Modal from '../ui/Modal.jsx';
 
 const PIECES = {
+  video: { label: 'Vidéo', icon: Film, titre: 'Vidéo 3D du mug qui tourne' },
   bat: { label: 'BAT', icon: FileCheck, titre: 'BAT OBJETRAMA' },
   bat3d: { label: '3D', icon: Box, titre: 'BAT 3D (rendu du mug)' },
   impression: { label: 'Impression', icon: Scissors, titre: 'Fichier d’impression dans le gabarit (traits de coupe)' },
