@@ -1,18 +1,22 @@
 // ─────────────────────────────────────────────────────────────
-//  BAT client MY SUBLI pour une commande saisie à la main (tous clients).
-//  La maquette (fichier d'impression dans le gabarit, BAT 3D, vidéo) est
-//  fabriquée dans le navigateur de l'admin puis envoyée ici ; le fichier
-//  d'impression et le BAT 3D sont aussi rangés dans la commande.
-//  Le client valide par un lien secret ; l'AR Pennylane est facultatif.
+//  Onglet « BAT clients » MY SUBLI (tous clients hors OBJETRAMA).
+//  La commande est préparée ici en brouillon (mêmes champs que le formulaire de
+//  commande), avec sa maquette fabriquée dans le navigateur (gabarit, BAT 3D,
+//  vidéo), son lien de validation et, si besoin, son AR Pennylane.
+//  Elle n'entre dans le suivi de production qu'à la validation du client
+//  (ou sur ordre d'un admin) : commande créée, fichiers et livraison remplis.
 // ─────────────────────────────────────────────────────────────
 import crypto from 'node:crypto';
 import { prisma } from '../prisma.js';
 import { readStream, infosFichier, copyKey, makeFilename, STORAGE_DRIVER, BLOB_PREFIX } from '../storage.js';
-import { dossierFichiers, recordFichierDirect, deleteFichier } from '../services/fichiers.service.js';
+import { dossierFichiers, recordFichierDirect } from '../services/fichiers.service.js';
 import { addLog } from '../services/log.service.js';
 import { LOG_ACTIONS } from '../constants.js';
 import { pl, plTous, pennylaneConfigure } from '../services/pennylane/client.js';
 import { PL_OBJETRAMA, fraisDePort } from '../services/pennylane/arObjetrama.js';
+import { createCommande, getCommande } from '../services/commandes.service.js';
+import { enregistrerLivraison } from '../services/expeditions.service.js';
+import { buildData } from './commandes.controller.js';
 import { lienLecture } from './objetrama.controller.js';
 
 const TYPES = ['video', 'bat3d', 'impression'];
@@ -25,75 +29,122 @@ const prix = (s) => Number(String(s ?? '0').replace(/\s/g, '').replace(',', '.')
 const riche = (...p) => JSON.stringify(p.map((t) => ({ type: 'paragraph', children: [{ text: t }] })));
 const texte = (d) => { try { return JSON.parse(d).map((p) => (p.children || []).map((c) => c.text).join('')).join('\n'); } catch { return d || ''; } };
 
-const vue = (b) => b && ({ ...b, lienJeton: b.lienJeton, pieces: lire(b.pieces, []).map(({ type, nom, taille, contentType }, i) => ({ i, type, nom, taille, contentType })) });
+const vue = (b) => b && ({ ...b, brouillon: lire(b.brouillon, { form: {}, livraison: null }),
+  pieces: lire(b.pieces, []).map(({ type, nom, taille, contentType }, i) => ({ i, type, nom, taille, contentType })) });
 
-async function commandeOu404(req, res) {
-  const c = await prisma.commande.findUnique({ where: { id: Number(req.params.commandeId) }, include: { lignes: { orderBy: { ordre: 'asc' } } } });
-  if (!c || c.supprime) { res.status(404).json({ error: 'Commande introuvable.' }); return null; }
-  return c;
+async function batOu404(req, res) {
+  const b = await prisma.batCommande.findUnique({ where: { id: Number(req.params.id) } });
+  if (!b) { res.status(404).json({ error: 'BAT introuvable.' }); return null; }
+  return b;
 }
-const batDe = (commandeId) => prisma.batCommande.findUnique({ where: { commandeId } });
+const verrou = (b, res) => { if (b.commandeId) { res.status(409).json({ error: 'Commande déjà en production : modifiez-la dans le suivi.' }); return true; } return false; };
+const infos = (b) => { const f = lire(b.brouillon, {}).form || {}; return { client: f.client || '', nom: f.nom || '', prixVente: f.prixVente, dateSortieTexte: f.dateSortieTexte }; };
+const prixNum = (v) => (v === '' || v == null ? null : prix(v));
 
-// BAT validé (ou forçage admin) : la commande entre en production. Sans date de sortie,
-// ou avec une date déjà passée, la sortie est fixée à 10 jours ouvrés (délai annoncé).
+// BAT validé (ou ordre d'un admin) : création de la commande de production, remplie comme le
+// formulaire (champs du brouillon), une ligne avec le fichier d'impression, BAT 3D en document,
+// livraison. Sans date de sortie (ou date passée) : 10 jours ouvrés, délai annoncé sur l'AR.
 function plusJoursOuvres(date, n) {
   const d = new Date(date);
   while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) n -= 1; }
   return d;
 }
-export async function envoyerEnProduction(commandeId, userId, raison) {
-  const c = await prisma.commande.findUnique({ where: { id: commandeId } });
-  if (!c || !c.batEnAttente) return c;
-  const data = { batEnAttente: false };
-  const aujourdhui = new Date(new Date().toISOString().slice(0, 10));
-  if (!c.dateLivraison || c.dateLivraison < aujourdhui) {
-    const s = plusJoursOuvres(new Date(), 10);
-    data.dateLivraison = s;
-    data.dateSortieTexte = s.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Paris' });
+const frDate = (d) => d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Paris' });
+function dateFr(t) { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(t || '').trim()); return m ? new Date(`${m[3]}-${m[2]}-${m[1]}T12:00:00Z`) : null; }
+
+export async function creerCommandeDepuisBat(batId, user, raison) {
+  const bat = await prisma.batCommande.findUnique({ where: { id: batId } });
+  if (!bat) throw Object.assign(new Error('BAT introuvable.'), { status: 404 });
+  if (bat.commandeId) return getCommande(bat.commandeId);
+  const { form = {}, livraison = null } = lire(bat.brouillon, {});
+  const typeMug = MUGS[bat.mug] || MUGS.blanc;
+  let sortie = form.dateSortieTexte;
+  const d = dateFr(sortie);
+  if (!sortie || (d && d < new Date(new Date().toISOString().slice(0, 10)))) sortie = frDate(plusJoursOuvres(new Date(), 10));
+  const data = buildData({ ...form, reference: form.reference || null, quantite: bat.quantite, typeMug, statut: 'En attente',
+    designation: form.nom || form.client, dateSortieTexte: sortie, dateCommande: form.dateCommande || new Date().toISOString().slice(0, 10),
+    notes: [form.notes, bat.validationPar ? `BAT validé par ${bat.validationPar} le ${frDate(bat.validationLe || new Date())}` : null,
+      bat.arNumero ? `AR Pennylane ${bat.arNumero}` : null].filter(Boolean).join('\n') || null });
+  data.batEnAttente = false;
+  const visuel = form.nom || form.client || 'BAT';
+  const commande = await createCommande(data, user?.id ?? null, [{ typeMug, quantite: bat.quantite, visuel, commentaire: bat.mug === 'bicolore' ? `Bicolore ${bat.couleurNom || ''}`.trim() : null, lien: null }]);
+  const c = await getCommande(commande.id);
+  const ligneId = c.lignes?.[0]?.id ?? null;
+  for (const p of lire(bat.pieces, [])) {
+    if (p.type === 'video') continue;
+    const categorie = p.type === 'impression' ? 'VISUEL' : 'DOCUMENT';
+    const lid = categorie === 'VISUEL' ? ligneId : null;
+    const dest = `${BLOB_PREFIX}${dossierFichiers(c.id, lid, categorie)}/${makeFilename(p.nom)}`;
+    const { key, url } = await copyKey(p.key, dest, p.contentType);
+    await recordFichierDirect(c.id, { pathname: key, url, nom: p.nom, taille: p.taille || 0, type: p.contentType }, user?.id ?? null, lid, categorie);
   }
-  const r = await prisma.commande.update({ where: { id: commandeId }, data });
-  await addLog({ action: LOG_ACTIONS.COMMANDE_MODIFIEE, userId, commandeId, detail: `Envoyée en production (${raison})${data.dateSortieTexte ? `, sortie le ${data.dateSortieTexte}` : ''}` });
-  return r;
+  if (livraison && (livraison.destinataire || livraison.refClient || livraison.expediteur)) {
+    await enregistrerLivraison(c.id, livraison, user || { role: 'ADMIN' }).catch((e) => console.error('Livraison BAT non enregistrée :', e.message));
+  }
+  await prisma.batCommande.update({ where: { id: bat.id }, data: { commandeId: c.id } });
+  await addLog({ action: LOG_ACTIONS.COMMANDE_MODIFIEE, userId: user?.id ?? null, commandeId: c.id, detail: `Créée depuis l’onglet BAT clients (${raison})` });
+  return c;
 }
 
 export async function production(req, res) {
-  const c = await commandeOu404(req, res); if (!c) return;
-  if (req.body?.horsProduction) {
-    await prisma.commande.update({ where: { id: c.id }, data: { batEnAttente: true } });
-    await addLog({ action: LOG_ACTIONS.COMMANDE_MODIFIEE, userId: req.user.id, commandeId: c.id, detail: 'Mise hors production en attendant la validation du BAT' });
-  } else {
-    await envoyerEnProduction(c.id, req.user.id, 'forcé par un admin');
-  }
-  res.json({ ok: true });
+  const b = await batOu404(req, res); if (!b) return;
+  const c = await creerCommandeDepuisBat(b.id, req.user, 'forcé par un admin');
+  res.json({ commande: { id: c.id, reference: c.reference } });
 }
 
 // ── ADMIN ─────────────────────────────────────────────────────
-export async function lire_(req, res) {
-  const c = await commandeOu404(req, res); if (!c) return;
-  res.json({ bat: vue(await batDe(c.id)), pennylane: pennylaneConfigure() });
+export async function lister(req, res) {
+  const liste = await prisma.batCommande.findMany({ orderBy: { id: 'desc' }, take: 300 });
+  const ids = liste.map((b) => b.commandeId).filter(Boolean);
+  const cmd = new Map((await prisma.commande.findMany({ where: { id: { in: ids } }, select: { id: true, reference: true, statut: true } })).map((c) => [c.id, c]));
+  res.json({ bats: liste.map((b) => ({ ...vue(b), commande: b.commandeId ? cmd.get(b.commandeId) || null : null })), pennylane: pennylaneConfigure() });
 }
 
-export async function enregistrer(req, res) {
-  const c = await commandeOu404(req, res); if (!c) return;
-  const b = req.body || {};
+export async function lire_(req, res) {
+  const b = await batOu404(req, res); if (!b) return;
+  res.json({ bat: vue(b), pennylane: pennylaneConfigure() });
+}
+
+// Création / modification du brouillon (formulaire) et des choix de maquette.
+async function ecrire(req, res, b) {
+  const corps = req.body || {};
   const data = {};
-  if (b.mug !== undefined) { if (!MUGS[b.mug]) return res.status(400).json({ error: 'Mug inconnu.' }); data.mug = b.mug; }
-  if (b.couleur !== undefined) data.couleur = /^#[0-9a-f]{6}$/i.test(b.couleur || '') ? b.couleur : null;
-  if (b.couleurNom !== undefined) data.couleurNom = String(b.couleurNom || '').slice(0, 40) || null;
-  if (b.position !== undefined) { if (!['centre', 'gauche', 'droite'].includes(b.position)) return res.status(400).json({ error: 'Position inconnue.' }); data.position = b.position; }
-  for (const k of ['plClientId', 'plClientNom', 'plClientSiret']) if (b[k] !== undefined) data[k] = b[k] ? String(b[k]).slice(0, 200) : null;
-  const bat = await prisma.batCommande.upsert({ where: { commandeId: c.id }, create: { commandeId: c.id, ...data }, update: data });
-  res.json({ bat: vue(bat) });
+  if (corps.form !== undefined || corps.livraison !== undefined) {
+    const avant = b ? lire(b.brouillon, {}) : {};
+    const form = corps.form !== undefined ? corps.form : avant.form;
+    if (!String(form?.client || '').trim()) return res.status(400).json({ error: 'Client obligatoire.' });
+    data.brouillon = JSON.stringify({ form, livraison: corps.livraison !== undefined ? corps.livraison : avant.livraison });
+  }
+  if (corps.quantite !== undefined) data.quantite = Math.max(0, parseInt(corps.quantite, 10) || 0);
+  if (corps.mug !== undefined) { if (!MUGS[corps.mug]) return res.status(400).json({ error: 'Mug inconnu.' }); data.mug = corps.mug; }
+  if (corps.couleur !== undefined) data.couleur = /^#[0-9a-f]{6}$/i.test(corps.couleur || '') ? corps.couleur : null;
+  if (corps.couleurNom !== undefined) data.couleurNom = String(corps.couleurNom || '').slice(0, 40) || null;
+  if (corps.position !== undefined) { if (!['centre', 'gauche', 'droite'].includes(corps.position)) return res.status(400).json({ error: 'Position inconnue.' }); data.position = corps.position; }
+  for (const k of ['plClientId', 'plClientNom', 'plClientSiret']) if (corps[k] !== undefined) data[k] = corps[k] ? String(corps[k]).slice(0, 200) : null;
+  const r = b ? await prisma.batCommande.update({ where: { id: b.id }, data }) : await prisma.batCommande.create({ data });
+  res.json({ bat: vue(r) });
+}
+export async function creer(req, res) { return ecrire(req, res, null); }
+export async function enregistrer(req, res) {
+  const b = await batOu404(req, res); if (!b) return;
+  if ((req.body?.form !== undefined || req.body?.quantite !== undefined) && verrou(b, res)) return;
+  return ecrire(req, res, b);
+}
+export async function supprimer(req, res) {
+  const b = await batOu404(req, res); if (!b) return;
+  if (verrou(b, res)) return;
+  await prisma.batCommande.delete({ where: { id: b.id } });
+  res.json({ ok: true });
 }
 
 // Envoi direct d'une pièce vers le stockage (étape 1) puis inscription (étape 2).
 export async function lienPiece(req, res) {
-  const c = await commandeOu404(req, res); if (!c) return;
+  const b = await batOu404(req, res); if (!b) return;
   if (STORAGE_DRIVER !== 'blob') return res.status(400).json({ error: 'Stockage Blob requis.' });
   const nom = nomPiece(req.body?.nom); const mime = MIME[ext(nom)];
   if (!TYPES.includes(req.body?.type) || !mime) return res.status(400).json({ error: 'type ou nom de fichier invalide.' });
   const { issueSignedToken, presignUrl } = await import('@vercel/blob');
-  const pathname = `${BLOB_PREFIX}bat/${c.id}/${nom}`;
+  const pathname = `${BLOB_PREFIX}bat/b${b.id}/${nom}`;
   const jeton = await issueSignedToken({ pathname, operations: ['put'], validUntil: Date.now() + 30 * 60 * 1000, allowedContentTypes: [mime], maximumSizeInBytes: 300 * 1024 * 1024 });
   const { presignedUrl } = await presignUrl(jeton, { pathname, operation: 'put', allowOverwrite: true, addRandomSuffix: false });
   const storeId = (process.env.BLOB_STORE_ID || (process.env.BLOB_READ_WRITE_TOKEN || '').split('_')[3] || '').replace(/^store_/, '');
@@ -101,37 +152,22 @@ export async function lienPiece(req, res) {
 }
 
 export async function confirmerPiece(req, res) {
-  const c = await commandeOu404(req, res); if (!c) return;
+  const b = await batOu404(req, res); if (!b) return;
   const type = req.body?.type; const nom = nomPiece(req.body?.nom); const mime = MIME[ext(nom)];
   if (!TYPES.includes(type) || !mime) return res.status(400).json({ error: 'type ou nom de fichier invalide.' });
-  const key = `${BLOB_PREFIX}bat/${c.id}/${nom}`;
-  let infos; try { infos = await infosFichier(key); } catch { return res.status(404).json({ error: 'Fichier non reçu par le stockage.' }); }
-  let bat = await batDe(c.id) || await prisma.batCommande.create({ data: { commandeId: c.id } });
-  const pieces = lire(bat.pieces, []);
-  // Une seule pièce par type : l'ancienne (et sa copie dans la commande) est remplacée.
-  for (const p of pieces.filter((x) => x.type === type)) {
-    if (p.fichierId) { const f = await prisma.fichier.findUnique({ where: { id: p.fichierId } }); if (f) await deleteFichier(f, req.user.id).catch(() => {}); }
-  }
-  const piece = { type, nom, key, taille: infos.taille, contentType: mime, fichierId: null };
-  // Fichier d'impression → visuel de la 1re ligne ; BAT 3D → documents. Copies indépendantes (purge à l'expédition).
-  if (type !== 'video') {
-    const ligneId = type === 'impression' ? (c.lignes[0]?.id ?? null) : null;
-    const categorie = type === 'impression' ? 'VISUEL' : 'DOCUMENT';
-    const dest = `${BLOB_PREFIX}${dossierFichiers(c.id, ligneId, categorie)}/${makeFilename(nom)}`;
-    const { key: k2, url } = await copyKey(key, dest, mime);
-    const f = await recordFichierDirect(c.id, { pathname: k2, url, nom, taille: infos.taille, type: mime }, req.user.id, ligneId, categorie);
-    piece.fichierId = f.id;
-  }
-  const nouvelles = [...pieces.filter((x) => x.type !== type), piece].sort((a, b) => TYPES.indexOf(a.type) - TYPES.indexOf(b.type));
-  const data = { pieces: JSON.stringify(nouvelles) };
-  if (bat.validation === 'MODIFS') data.validation = 'EN_ATTENTE'; // nouveau BAT après demande de modification
-  bat = await prisma.batCommande.update({ where: { id: bat.id }, data });
-  res.json({ bat: vue(bat) });
+  const key = `${BLOB_PREFIX}bat/b${b.id}/${nom}`;
+  let i; try { i = await infosFichier(key); } catch { return res.status(404).json({ error: 'Fichier non reçu par le stockage.' }); }
+  const pieces = lire(b.pieces, []).filter((x) => x.type !== type); // une seule pièce par type
+  pieces.push({ type, nom, key, taille: i.taille, contentType: mime });
+  pieces.sort((x, y) => TYPES.indexOf(x.type) - TYPES.indexOf(y.type));
+  const data = { pieces: JSON.stringify(pieces) };
+  if (b.validation === 'MODIFS') data.validation = 'EN_ATTENTE'; // nouveau BAT après demande de modification
+  res.json({ bat: vue(await prisma.batCommande.update({ where: { id: b.id }, data })) });
 }
 
 export async function voirPiece(req, res) {
-  const bat = await batDe(Number(req.params.commandeId));
-  const p = bat && lire(bat.pieces, [])[Number(req.params.i)];
+  const b = await batOu404(req, res); if (!b) return;
+  const p = lire(b.pieces, [])[Number(req.params.i)];
   if (!p) return res.status(404).json({ error: 'Fichier introuvable.' });
   return envoyer(res, p, false);
 }
@@ -147,11 +183,10 @@ async function envoyer(res, p, telecharger) {
 }
 
 export async function creerLien(req, res) {
-  const c = await commandeOu404(req, res); if (!c) return;
-  let bat = await batDe(c.id);
-  if (!bat || !lire(bat.pieces, []).length) return res.status(400).json({ error: 'Préparez d’abord la maquette.' });
-  if (!bat.lienJeton) bat = await prisma.batCommande.update({ where: { id: bat.id }, data: { lienJeton: crypto.randomBytes(24).toString('base64url'), validation: bat.validation || 'EN_ATTENTE' } });
-  res.json({ chemin: `/bat/${bat.lienJeton}` });
+  let b = await batOu404(req, res); if (!b) return;
+  if (!lire(b.pieces, []).length) return res.status(400).json({ error: 'Préparez d’abord la maquette.' });
+  if (!b.lienJeton) b = await prisma.batCommande.update({ where: { id: b.id }, data: { lienJeton: crypto.randomBytes(24).toString('base64url'), validation: b.validation || 'EN_ATTENTE' } });
+  res.json({ chemin: `/bat/${b.lienJeton}` });
 }
 
 // ── Pennylane : clients (menu déroulant) et AR ────────────────
@@ -177,9 +212,9 @@ const descMug = (bat) => riche(
     : `Mug en céramique BLANC${bat.mug === 'mat' ? ' MAT' : ''}`,
   'Livraison en boite\nMarquage quadri\nSurface de marquage : 20x10 cm\nDélai de livraison : 10 jours ouvrés après validation du BAT');
 
-function construire(c, bat, { port = true } = {}) {
-  const q = c.quantite || 0;
-  const lignes = [{ product_id: PL_OBJETRAMA.produitMug, quantity: q, raw_currency_unit_price: String(c.prixVente || 0), unit: 'piece', vat_rate: PL_OBJETRAMA.tva, description: descMug(bat) }];
+function construire(bat, { port = true } = {}) {
+  const f = infos(bat); const q = bat.quantite || 0;
+  const lignes = [{ product_id: PL_OBJETRAMA.produitMug, quantity: q, raw_currency_unit_price: String(prixNum(f.prixVente) || 0), unit: 'piece', vat_rate: PL_OBJETRAMA.tva, description: descMug(bat) }];
   if (port) {
     const fp = fraisDePort(q);
     lignes.unshift({ product_id: PL_OBJETRAMA.produitPort, quantity: 1, raw_currency_unit_price: String(fp), unit: 'piece', vat_rate: PL_OBJETRAMA.tva, ...(fp === 0 ? { label: 'Franco de port' } : {}) });
@@ -187,30 +222,27 @@ function construire(c, bat, { port = true } = {}) {
   const j = new Date(); const fin = new Date(j.getTime() + 30 * 86400000);
   const corps = {
     date: j.toISOString().slice(0, 10), deadline: fin.toISOString().slice(0, 10), customer_id: Number(bat.plClientId),
-    quote_template_id: PL_OBJETRAMA.modeleId, language: 'fr_FR', external_reference: `SUIVI-${c.reference || c.id}`,
-    pdf_invoice_free_text: riche(`Commande ${c.reference || ''} · ${c.nom || c.designation || ''}`.trim()), invoice_lines: lignes,
+    quote_template_id: PL_OBJETRAMA.modeleId, language: 'fr_FR', external_reference: `BAT-${bat.id}`,
+    pdf_invoice_free_text: riche(`${f.client}${f.nom ? ` · ${f.nom}` : ''}`), invoice_lines: lignes,
   };
-  const montantHt = lignes.reduce((s, l) => s + prix(l.raw_currency_unit_price) * l.quantity, 0);
+  const montantHt = lignes.reduce((s2, l) => s2 + prix(l.raw_currency_unit_price) * l.quantity, 0);
   return { corps, montantHt: Math.round(montantHt * 100) / 100 };
 }
 
 export async function apercuAR(req, res) {
-  const c = await commandeOu404(req, res); if (!c) return;
-  const bat = await batDe(c.id) || { mug: 'blanc' };
-  const { corps, montantHt } = construire(c, bat, { port: req.query.port !== '0' });
+  const b = await batOu404(req, res); if (!b) return;
+  const { corps, montantHt } = construire(b, { port: req.query.port !== '0' });
   res.json({ montantHt, lignes: corps.invoice_lines.map((l) => ({ libelle: l.label || ({ [PL_OBJETRAMA.produitMug]: 'Mug', [PL_OBJETRAMA.produitPort]: 'Frais de port 1 point FRANCE' })[l.product_id], description: texte(l.description), quantite: l.quantity, pu: prix(l.raw_currency_unit_price) })) });
 }
 
 export async function creerAR(req, res) {
-  const c = await commandeOu404(req, res); if (!c) return;
-  const bat = await batDe(c.id);
-  if (!bat?.plClientId) return res.status(400).json({ error: 'Choisissez d’abord le client Pennylane.' });
-  if (bat.arId) return res.status(409).json({ error: `AR déjà créé (${bat.arNumero}).` });
-  if (!c.quantite || c.prixVente == null) return res.status(400).json({ error: 'Quantité et prix de vente de la commande requis.' });
-  const { corps, montantHt } = construire(c, bat, { port: req.body?.port !== false });
+  const b = await batOu404(req, res); if (!b) return;
+  if (!b.plClientId) return res.status(400).json({ error: 'Choisissez d’abord le client Pennylane.' });
+  if (b.arId) return res.status(409).json({ error: `AR déjà créé (${b.arNumero}).` });
+  if (!b.quantite || prixNum(infos(b).prixVente) == null) return res.status(400).json({ error: 'Quantité et prix de vente requis.' });
+  const { corps, montantHt } = construire(b, { port: req.body?.port !== false });
   const q = await pl('/quotes', { method: 'POST', body: corps });
-  const r = await prisma.batCommande.update({ where: { id: bat.id }, data: { arId: String(q.id), arNumero: q.quote_number || q.label, arUrl: q.public_file_url || null, arMontantHt: prix(q.currency_amount_before_tax) || montantHt } });
-  await addLog({ action: LOG_ACTIONS.COMMANDE_MODIFIEE, detail: `AR Pennylane ${r.arNumero} créé (${bat.plClientNom})`, userId: req.user.id, commandeId: c.id });
+  const r = await prisma.batCommande.update({ where: { id: b.id }, data: { arId: String(q.id), arNumero: q.quote_number || q.label, arUrl: q.public_file_url || null, arMontantHt: prix(q.currency_amount_before_tax) || montantHt } });
   res.json({ bat: vue(r) });
 }
 
@@ -223,8 +255,7 @@ async function parJeton(jeton) {
 export async function publicVoir(req, res) {
   const bat = await parJeton(req.params.jeton);
   if (!bat) return res.status(404).json({ error: 'Lien invalide ou expiré.' });
-  const c = await prisma.commande.findUnique({ where: { id: bat.commandeId } });
-  if (!c || c.supprime) return res.status(404).json({ error: 'Lien invalide ou expiré.' });
+  const f = infos(bat);
   let ar;
   if (bat.arId && pennylaneConfigure()) {
     try {
@@ -234,13 +265,13 @@ export async function publicVoir(req, res) {
         lignes: (l.items || l || []).map((x) => ({ libelle: x.label || x.product?.label || '', description: texte(x.description), quantite: Number(x.quantity) || 0, pu: prix(x.raw_currency_unit_price), total: prix(x.currency_amount_before_tax) })) };
     } catch { ar = null; }
   }
-  if (!ar && c.prixVente != null) {
-    const { corps, montantHt } = construire(c, bat);
+  if (!ar && prixNum(f.prixVente) != null && bat.plClientId) {
+    const { corps, montantHt } = construire(bat);
     ar = { numero: null, pdf: null, deadline: corps.deadline, totalHt: montantHt, tva: Math.round(montantHt * 20) / 100, totalTtc: Math.round(montantHt * 120) / 100,
       lignes: corps.invoice_lines.map((l) => ({ libelle: l.label || (l.product_id === PL_OBJETRAMA.produitMug ? 'Mug' : 'Frais de port 1 point FRANCE'), description: texte(l.description), quantite: l.quantity, pu: prix(l.raw_currency_unit_price), total: prix(l.raw_currency_unit_price) * l.quantity })) };
   }
   res.json({
-    numero: c.reference, refObj: null, clientFinal: c.nom || c.client, quantite: c.quantite,
+    numero: `BAT-${bat.id}`, refObj: null, clientFinal: f.nom ? `${f.client} · ${f.nom}` : f.client, quantite: bat.quantite,
     marquage: null, technique: null, ar,
     pieces: lire(bat.pieces, []).map(({ type, nom, contentType }, i) => ({ i, type, nom, contentType })),
     validation: { statut: bat.validation || 'EN_ATTENTE', par: bat.validationPar, le: bat.validationLe, commentaire: bat.validationCommentaire },
@@ -270,8 +301,12 @@ export async function publicDecider(req, res) {
     validation: decision, validationPar: nom, validationLe: new Date(), validationCommentaire: commentaire || null,
     validationIp: String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim().slice(0, 60) || null,
   } });
-  await addLog({ action: LOG_ACTIONS.COMMANDE_MODIFIEE, commandeId: bat.commandeId,
-    detail: decision === 'VALIDE' ? `BAT validé par le client (${nom})` : `Modification du BAT demandée par ${nom} : « ${commentaire.slice(0, 300)} »` });
-  if (decision === 'VALIDE') await envoyerEnProduction(bat.commandeId, null, `BAT validé par ${nom}`);
+  // Validé : la commande entre dans le suivi de production (jamais avant).
+  if (decision === 'VALIDE') {
+    try {
+      const admin = await prisma.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { id: 'asc' } });
+      await creerCommandeDepuisBat(bat.id, admin, `BAT validé par ${nom}`);
+    } catch (e) { console.error('Commande non créée après validation du BAT :', e); }
+  }
   res.json({ validation: { statut: r.validation, par: r.validationPar, le: r.validationLe, commentaire: r.validationCommentaire } });
 }

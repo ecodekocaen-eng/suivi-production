@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Check, BadgeCheck, Rows3, Rows4, Trash, Inbox, SearchX, LoaderCircle, ChevronLeft, ChevronRight, Undo2 } from 'lucide-react';
+import { Plus, Check, Rows3, Rows4, Trash, Inbox, SearchX, LoaderCircle, ChevronLeft, ChevronRight, Undo2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { STATUTS, STATUTS_EN_COURS, STATUT_LABELS, STATUT_CLASS } from '../constants.js';
@@ -69,7 +69,6 @@ export default function Dashboard() {
     qs.set('sortBy', prefs.sortBy);
     qs.set('sortDir', prefs.sortDir);
     if (isAdmin && filters.inclureSupprimees) qs.set('inclureSupprimees', 'true');
-    if (isAdmin && filters.batEnAttente) qs.set('bat', 'attente');
     try {
       setData(await api.get(`/commandes?${qs.toString()}`));
     } catch (err) {
@@ -250,14 +249,6 @@ export default function Dashboard() {
             <span><strong>{fmtNumber(data.total)}</strong> commande{data.total > 1 ? 's' : ''}</span>
             {nouvelles > 0 && <span className="badge badge-brand"><span className="new-dot" />{nouvelles} non lue{nouvelles > 1 ? 's' : ''}</span>}
           </span>
-          {isAdmin && (filters.batEnAttente || data.counts?.batEnAttente > 0) && (
-            <button type="button" className={`btn btn-sm btn-secondary${filters.batEnAttente ? ' is-on' : ''}`}
-                    onClick={() => setFilters((f) => ({ ...f, batEnAttente: !f.batEnAttente, page: 1 }))}
-                    aria-pressed={!!filters.batEnAttente}
-                    title="Commandes hors production : BAT client pas encore validé">
-              <BadgeCheck />BAT en attente{data.counts?.batEnAttente ? ` · ${data.counts.batEnAttente}` : ''}
-            </button>
-          )}
           {isAdmin && (
             <button type="button" className={`btn btn-sm btn-secondary${filters.inclureSupprimees ? ' is-on' : ''}`}
                     onClick={() => setFilters((f) => ({ ...f, inclureSupprimees: !f.inclureSupprimees, page: 1 }))}

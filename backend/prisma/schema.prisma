@@ -354,11 +354,13 @@ model ArObjetrama {
   updatedAt   DateTime @updatedAt
 }
 
-// BAT client MY SUBLI pour une commande saisie à la main (tous clients hors OBJETRAMA) :
-// maquette (gabarit, BAT 3D, vidéo), lien de validation, AR Pennylane facultatif.
+// BAT client MY SUBLI (tous clients hors OBJETRAMA), onglet « BAT clients » : la commande
+// est préparée ici (brouillon) et n'entre dans le suivi de production qu'à la validation.
 model BatCommande {
   id                    Int       @id @default(autoincrement())
-  commandeId            Int       @unique
+  commandeId            Int?      @unique // commande de production créée à la validation
+  brouillon             String?   // JSON { form, livraison } : champs du formulaire de commande
+  quantite              Int       @default(0)
   mug                   String    @default("blanc") // blanc | mat | bicolore
   couleur               String?   // bicolore : couleur intérieur + anse (#hex)
   couleurNom            String?

@@ -23,7 +23,6 @@ import { imageProduit } from '../components/Thumb.jsx';
 import { LigneProduction, PanneauLigne } from '../components/LigneProduction.jsx';
 import DocumentsList from '../components/DocumentsList.jsx';
 import Expeditions from '../components/Expeditions.jsx';
-import BatClient from '../components/BatClient.jsx';
 import CommandeFormModal from '../components/CommandeFormModal.jsx';
 import ImpressionModal from '../components/ImpressionModal.jsx';
 import { ImpressionBadge, derniersEnvoisPar } from '../components/ImpressionEtat.jsx';
@@ -438,9 +437,6 @@ export default function CommandeDetail() {
               )}
             </div>
           </div>
-
-          {/* BAT client MY SUBLI (hors OBJETRAMA, géré depuis sa propre page) */}
-          {isAdmin && !/^objetrama$/i.test(commande.client || '') && <BatClient commande={commande} onChange={load} />}
 
           {/* Documents (bons de commande, rendus 3D…) */}
           <div className="card">

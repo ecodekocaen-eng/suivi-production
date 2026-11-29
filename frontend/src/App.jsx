@@ -19,7 +19,7 @@ function useMedia(requete) {
 import { Routes, Route, Navigate, Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   ClipboardList, Printer, Thermometer, Database, ChartColumn, Receipt, Building, Coffee, UserCog,
-  LogOut, PanelLeftClose, PanelLeftOpen, Menu, Truck, FileText,
+  LogOut, PanelLeftClose, PanelLeftOpen, Menu, Truck, FileText, BadgeCheck,
 } from 'lucide-react';
 import { useAuth } from './auth.jsx';
 import { ROLE_LABELS } from './constants.js';
@@ -40,6 +40,7 @@ import ReleveDetail from './pages/ReleveDetail.jsx';
 import Users from './pages/Users.jsx';
 import Chronopost from './pages/Chronopost.jsx';
 import Objetrama from './pages/Objetrama.jsx';
+import BatClients from './pages/BatClients.jsx';
 import ValidationObjetrama from './pages/ValidationObjetrama.jsx';
 
 // Page d'accueil selon le rôle.
@@ -79,7 +80,7 @@ function sectionsPour(user) {
       liens: [
         ...(production ? [{ to: '/statistiques', label: 'Statistiques', icon: ChartColumn }] : []),
         ...(peutFacturer(user) ? [{ to: '/facturation', label: 'Facturation ESAT', icon: Receipt }] : []),
-        ...(user?.role === 'ADMIN' ? [{ to: '/objetrama', label: 'OBJETRAMA · AR', icon: FileText }] : []),
+        ...(user?.role === 'ADMIN' ? [{ to: '/objetrama', label: 'OBJETRAMA · AR', icon: FileText }, { to: '/bat-clients', label: 'BAT clients', icon: BadgeCheck }] : []),
       ],
     },
     {
@@ -202,6 +203,7 @@ export default function App() {
       <Route path="/utilisateurs" element={<Protected roles={['ADMIN']}><Users /></Protected>} />
       <Route path="/chronopost" element={<Protected roles={['ADMIN']}><Chronopost /></Protected>} />
       <Route path="/objetrama" element={<Protected roles={['ADMIN']} wide><Objetrama /></Protected>} />
+      <Route path="/bat-clients" element={<Protected roles={['ADMIN']} wide><BatClients /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -1,4 +1,4 @@
-// BAT client MY SUBLI (tous clients) : écran admin dans la commande + page publique par lien secret.
+// Onglet « BAT clients » MY SUBLI (ADMIN) + page publique de validation par lien secret.
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { requireAuth } from '../middleware/auth.middleware.js';
@@ -9,15 +9,18 @@ import * as c from '../controllers/bat.controller.js';
 const router = Router();
 router.use(requireAuth, requireAdmin);
 router.get('/pennylane/clients', asyncHandler(c.clientsPennylane));
-router.get('/:commandeId', asyncHandler(c.lire_));
-router.put('/:commandeId', asyncHandler(c.enregistrer));
-router.post('/:commandeId/pieces/lien', asyncHandler(c.lienPiece));
-router.post('/:commandeId/pieces/confirmer', asyncHandler(c.confirmerPiece));
-router.get('/:commandeId/pieces/:i', asyncHandler(c.voirPiece));
-router.post('/:commandeId/lien', asyncHandler(c.creerLien));
-router.post('/:commandeId/production', asyncHandler(c.production));
-router.get('/:commandeId/ar/apercu', asyncHandler(c.apercuAR));
-router.post('/:commandeId/ar', asyncHandler(c.creerAR));
+router.get('/', asyncHandler(c.lister));
+router.post('/', asyncHandler(c.creer));
+router.get('/:id', asyncHandler(c.lire_));
+router.put('/:id', asyncHandler(c.enregistrer));
+router.delete('/:id', asyncHandler(c.supprimer));
+router.post('/:id/pieces/lien', asyncHandler(c.lienPiece));
+router.post('/:id/pieces/confirmer', asyncHandler(c.confirmerPiece));
+router.get('/:id/pieces/:i', asyncHandler(c.voirPiece));
+router.post('/:id/lien', asyncHandler(c.creerLien));
+router.post('/:id/production', asyncHandler(c.production));
+router.get('/:id/ar/apercu', asyncHandler(c.apercuAR));
+router.post('/:id/ar', asyncHandler(c.creerAR));
 export default router;
 
 export const batPublicRoutes = Router();
