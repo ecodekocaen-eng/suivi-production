@@ -37,6 +37,12 @@ export async function recevoir(req, res) {
     quantite,
     donnees: JSON.stringify({ lignes, livraison: b.livraison || null, bat: b.bat || null, alertes: b.alertes || [], position: b.position || null, fichiers: b.fichiers || [], dossier: b.dossier || null }).slice(0, 100000),
   };
+  // Commande retraitée sur le Mac : on retire les anciennes pièces qui ne font plus partie de ses fichiers.
+  const existant = await prisma.arObjetrama.findUnique({ where: { numero } });
+  if (existant?.pieces && Array.isArray(b.fichiers) && b.fichiers.length) {
+    const garder = lirePieces(existant).filter((p) => p.type === 'bat' || b.fichiers.includes(p.nom));
+    data.pieces = JSON.stringify(garder);
+  }
   let rec = await prisma.arObjetrama.upsert({ where: { numero }, create: { numero, ...data }, update: data });
   // sansAR : commande préparée avant la liaison (AR sans doute déjà fait à la main) → jamais d'AR automatique.
   if (arAuto() && !b.sansAR && (rec.statut === 'RECU' || rec.statut === 'ERREUR')) rec = await tenterAR(rec);
