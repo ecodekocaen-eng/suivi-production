@@ -20,6 +20,7 @@ agentObjetramaRoutes.post('/commandes/:numero/pieces/confirmer', asyncHandler(c.
 const router = Router();
 router.use(requireAuth, requireAdmin);
 router.get('/', asyncHandler(c.lister));
+router.post('/archiver', asyncHandler(c.archiver));
 router.get('/:id/apercu', asyncHandler(c.apercu));
 router.post('/:id/ar', asyncHandler(c.creer));
 router.get('/:id/pieces/:i', asyncHandler(c.voirPiece));

@@ -353,6 +353,7 @@ model ArObjetrama {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   lienNeutre  String?  @unique // lien « aperçu neutre » (sans marque, prix ni validation) que le client peut transmettre
+  archive     Boolean  @default(false) // retirée de la liste (traitée, expédiée…)
 }
 
 // BAT client MY SUBLI (tous clients hors OBJETRAMA), onglet « BAT clients » : la commande

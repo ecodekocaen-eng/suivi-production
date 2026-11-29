@@ -59,9 +59,28 @@ const vue = (r) => {
   return { ...r, aRefaire: aRefaire && { nom: aRefaire.nom, le: aRefaire.le }, donnees: undefined, pieces: lirePieces(r).map(({ type, nom, taille, contentType }, i) => ({ i, type, nom, taille, contentType })), lignes: d.lignes || [], livraison: d.livraison, bat: d.bat, alertes: d.alertes || [], position: d.position, dossier: d.dossier };
 };
 
+// Liste : commandes en cours ; ?archives=1 pour les archivées. Une commande dont la commande de
+// production est expédiée est archivée d'elle-même.
 export async function lister(req, res) {
-  const liste = await prisma.arObjetrama.findMany({ orderBy: { numero: 'desc' }, take: 300 });
-  res.json({ commandes: liste.map(vue), pennylane: pennylaneConfigure(), arAuto: arAuto() });
+  const ids = (await prisma.arObjetrama.findMany({ where: { archive: false, commandeId: { not: null } }, select: { id: true, commandeId: true } }));
+  if (ids.length) {
+    const expediees = new Set((await prisma.commande.findMany({ where: { id: { in: ids.map((x) => x.commandeId) }, statut: 'Expédié' }, select: { id: true } })).map((c) => c.id));
+    const aArchiver = ids.filter((x) => expediees.has(x.commandeId)).map((x) => x.id);
+    if (aArchiver.length) await prisma.arObjetrama.updateMany({ where: { id: { in: aArchiver } }, data: { archive: true } });
+  }
+  const archives = req.query.archives === '1';
+  const liste = await prisma.arObjetrama.findMany({ where: { archive: archives }, orderBy: { numero: 'desc' }, take: 300 });
+  const nbArchives = await prisma.arObjetrama.count({ where: { archive: true } });
+  const cmd = new Map((await prisma.commande.findMany({ where: { id: { in: liste.map((r) => r.commandeId).filter(Boolean) } }, select: { id: true, reference: true, statut: true } })).map((c) => [c.id, c]));
+  res.json({ commandes: liste.map((r) => ({ ...vue(r), commande: r.commandeId ? cmd.get(r.commandeId) || null : null })), nbArchives, pennylane: pennylaneConfigure(), arAuto: arAuto() });
+}
+
+// Archiver / désarchiver : { ids: [..], archive: true|false }.
+export async function archiver(req, res) {
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter(Boolean);
+  if (!ids.length) return res.status(400).json({ error: 'Aucune commande sélectionnée.' });
+  const r = await prisma.arObjetrama.updateMany({ where: { id: { in: ids } }, data: { archive: req.body?.archive !== false } });
+  res.json({ modifiees: r.count });
 }
 
 export async function apercu(req, res) {

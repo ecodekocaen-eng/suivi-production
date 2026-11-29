@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2, Film, ClipboardList, PackagePlus, Pencil, Upload } from 'lucide-react';
+import { FileText, ExternalLink, Eye, LoaderCircle, Send, RefreshCw, Inbox, Box, Scissors, FileCheck, Link2, Film, ClipboardList, PackagePlus, Pencil, Upload, Archive, ArchiveRestore } from 'lucide-react';
 import { api } from '../api.js';
 import { fmtDateTime, fmtEuro, fmtNumber } from '../format.js';
 import { PageHeader, EmptyState, SearchInput, Loading, usePageTitle } from '../ui/bits.jsx';
@@ -175,7 +175,18 @@ export default function Objetrama() {
   const [busy, setBusy] = useState(null);
   const [modif, setModif] = useState(null);
 
-  const load = async () => setData(await api.get('/objetrama'));
+  const [archives, setArchives] = useState(false);
+  const [choix, setChoix] = useState(new Set());
+  const load = async (arch = archives) => { setData(await api.get(`/objetrama${arch ? '?archives=1' : ''}`)); setChoix(new Set()); };
+  const basculerArchives = () => { const a = !archives; setArchives(a); load(a).catch((e) => toast.error(e.message)); };
+  const cocher = (id) => setChoix((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const archiver = async (ids, archive = !archives) => {
+    try {
+      const r = await api.post('/objetrama/archiver', { ids, archive });
+      toast.success(`${r.modifiees} commande${r.modifiees > 1 ? 's' : ''} ${archive ? 'archivée' : 'remise'}${r.modifiees > 1 ? 's' : ''}${archive ? '' : ' dans la liste'}.`);
+      await load();
+    } catch (e) { toast.error(e.message); }
+  };
   useEffect(() => { load().catch((e) => toast.error(e.message)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visibles = useMemo(() => (data?.commandes || []).filter((c) =>
@@ -239,8 +250,15 @@ export default function Objetrama() {
       <div className="card">
         <div className="toolbar">
           <SearchInput value={filtre} onChange={setFiltre} placeholder="N°, réf. OBJ, client, AR…" />
+          <button type="button" className={`btn btn-sm btn-secondary${archives ? ' is-on' : ''}`} aria-pressed={archives} onClick={basculerArchives}
+                  title="Commandes retirées de la liste (expédiées ou archivées à la main)"><Archive />Archivées{data.nbArchives ? ` · ${data.nbArchives}` : ''}</button>
+          {choix.size > 0 && (
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => archiver([...choix])}>
+              {archives ? <><ArchiveRestore />Remettre dans la liste ({choix.size})</> : <><Archive />Archiver la sélection ({choix.size})</>}
+            </button>
+          )}
           <span className="spacer" />
-          <span className="toolbar-info"><span><strong>{visibles.length}</strong> commande{visibles.length > 1 ? 's' : ''}</span></span>
+          <span className="toolbar-info"><span><strong>{visibles.length}</strong> commande{visibles.length > 1 ? 's' : ''}{archives ? ' archivée' + (visibles.length > 1 ? 's' : '') : ''}</span></span>
         </div>
         {visibles.length === 0 ? (
           <EmptyState icon={<Inbox />} title="Aucune commande reçue" text="Les commandes OBJETRAMA apparaissent ici dès que l’outil du Mac les a préparées." />
@@ -248,14 +266,16 @@ export default function Objetrama() {
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>Commande</th><th>Client final</th><th>Fichiers</th><th className="num">Mugs</th><th>AR Pennylane</th><th className="num">Montant HT</th><th>Validation client</th><th>Reçue</th><th aria-label="Actions" /></tr>
+                <tr><th style={{ width: 28 }}><input type="checkbox" aria-label="Tout sélectionner" checked={visibles.length > 0 && visibles.every((c) => choix.has(c.id))}
+                                                      onChange={(e) => setChoix(e.target.checked ? new Set(visibles.map((c) => c.id)) : new Set())} /></th><th>Commande</th><th>Client final</th><th>Fichiers</th><th className="num">Mugs</th><th>AR Pennylane</th><th className="num">Montant HT</th><th>Validation client</th><th>Reçue</th><th aria-label="Actions" /></tr>
               </thead>
               <tbody>
                 {visibles.map((c) => {
                   const s = STATUTS[c.statut] || { label: c.statut, cls: '' };
                   return (
                     <tr key={c.id}>
-                      <td><div className="strong mono">{c.numero}</div><div className="muted mono">{c.refObj}</div></td>
+                      <td><input type="checkbox" aria-label={`Sélectionner ${c.numero}`} checked={choix.has(c.id)} onChange={() => cocher(c.id)} /></td>
+                      <td><div className="strong mono">{c.numero}</div><div className="muted mono">{c.refObj}</div>{c.commande && <div className="muted" style={{ fontSize: '.75rem' }}>{c.commande.reference} · {c.commande.statut}</div>}</td>
                       <td>
                         <div className="strong">{c.clientFinal}</div>
                         {(c.alertes?.length > 0 || c.message) && <div className="muted" style={{ fontSize: '.8rem' }}>{[...(c.alertes || []), c.message].filter(Boolean).join(' · ')}</div>}
