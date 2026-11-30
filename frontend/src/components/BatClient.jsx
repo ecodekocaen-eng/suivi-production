@@ -336,7 +336,7 @@ export default function BatClient({ batId, onClose, onChange }) {
               <div className="stack" style={{ gap: '.45rem' }}>
                 <ClientPennylane bat={bat} onChoisi={(c) => enregistrer({ plClientId: c.id, plClientNom: c.nom, plClientSiret: c.siret })} />
                 <label style={{ fontSize: '.85rem', display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <input type="checkbox" checked={port} onChange={(e) => setPort(e.target.checked)} /> Ajouter le port (grille 36 mugs, franco dès 1008)
+                  <input type="checkbox" checked={port} onChange={(e) => setPort(e.target.checked)} /> Frais de port (29 € le 1er carton de 36, +10 € par carton, 119 € max) — décoché : franco de port
                 </label>
                 <div><button type="button" className="btn btn-secondary btn-sm" disabled={busy || !bat.plClientId} onClick={creerAR}><Send />Créer l’AR</button></div>
                 {(!bat.quantite || (!f.prixVente && visuels.some((v) => v.prixVente == null))) && <p className="muted" style={{ fontSize: '.78rem', margin: 0 }}>Renseignez les quantités et le prix de vente (commande ou visuel).</p>}

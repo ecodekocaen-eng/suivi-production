@@ -316,10 +316,9 @@ function construire(bat, { port = true } = {}) {
     raw_currency_unit_price: String(g.pu), unit: 'piece', vat_rate: PL_OBJETRAMA.tva,
     description: descMug(g.v, vs.length > 1 ? (bat.nominatif ? `${g.noms.length} prénoms / visuels` : g.noms.length && g.noms.length <= 6 ? `Visuels : ${g.noms.join(', ')}` : `${g.noms.length} visuels`) : null) }));
   if (bat.nominatif) lignes.push({ product_id: PL_OBJETRAMA.produitPerso, quantity: q, raw_currency_unit_price: String(PRIX_NOMINATIF), unit: 'piece', vat_rate: PL_OBJETRAMA.tva });
-  if (port) {
-    const fp = fraisDePortBat(q);
-    lignes.unshift({ product_id: PL_OBJETRAMA.produitPort, quantity: 1, raw_currency_unit_price: String(fp), unit: 'piece', vat_rate: PL_OBJETRAMA.tva, ...(fp === 0 ? { label: 'Franco de port' } : {}) });
-  }
+  // Port : grille 29 € + 10 €/carton (119 € max), ou « Franco de port » à 0 € quand la case est décochée.
+  const fp = port ? fraisDePortBat(q) : 0;
+  lignes.unshift({ product_id: PL_OBJETRAMA.produitPort, quantity: 1, raw_currency_unit_price: String(fp), unit: 'piece', vat_rate: PL_OBJETRAMA.tva, ...(fp === 0 ? { label: 'Franco de port' } : {}) });
   const j = new Date(); const fin = new Date(j.getTime() + 30 * 86400000);
   const corps = {
     date: j.toISOString().slice(0, 10), deadline: fin.toISOString().slice(0, 10), customer_id: Number(bat.plClientId),
