@@ -77,8 +77,12 @@ function Modifier({ commande, onClose, onSaved }) {
         const lien = await api.post(`/objetrama/${commande.id}/remplacement/lien`, { nom: fichier.name });
         const r = await fetch(lien.url, { method: 'PUT', headers: lien.entetes, body: fichier });
         if (!r.ok) throw new Error(`Envoi du fichier source impossible (${r.status})`);
-        await api.post(`/objetrama/${commande.id}/remplacement`, { pathname: lien.pathname, nom: fichier.name });
+        await api.post(`/objetrama/${commande.id}/remplacement`, { pathname: lien.pathname, nom: fichier.name, position });
         toast.success(`Maquette refaite : vous pouvez envoyer le lien au client.${m.alertes.length ? ` (${m.alertes.join(' · ')})` : ''}`);
+      } else if (position !== positionDe(commande)) {
+        // Même fichier, autre position : le Mac (qui a le fichier de marquage) refait gabarit, BAT 3D et vidéo.
+        await api.post(`/objetrama/${commande.id}/remplacement`, { position });
+        toast.success('Position enregistrée : la maquette est refaite par le Mac à sa prochaine relève (10 min max).');
       } else toast.success('Enregistré.');
       onSaved();
     } catch (e) { toast.error(e.message); } finally { setBusy(false); setEtape(''); }
@@ -106,7 +110,7 @@ function Modifier({ commande, onClose, onSaved }) {
         <p className="muted" style={{ fontSize: '.82rem' }}>{valide
           ? 'BAT déjà validé : modifiez directement la commande de production.'
           : 'Le fichier de marquage seul (comme le PROD d’OBJETRAMA), pas le gabarit. La maquette est refaite ici même, en 30 s environ (fichier d’impression 200 × 97 mm max, BAT 3D, vidéo) : gardez la page ouverte. Le lien client montre aussitôt la nouvelle version. Si le client avait demandé une modification, son BAT redevient « à valider ».'}</p>
-        {commande.aRefaire && <p style={{ fontSize: '.82rem' }}>⟳ Dossier d’impression du Mac mis à jour à sa prochaine relève (« {commande.aRefaire.nom} »).</p>}
+        {commande.aRefaire && <p style={{ fontSize: '.82rem' }}>⟳ Dossier d’impression du Mac mis à jour à sa prochaine relève ({[commande.aRefaire.nom && `« ${commande.aRefaire.nom} »`, commande.aRefaire.position && `logo ${{ centre: 'centré', gauche: 'côté gauche', droite: 'côté droit' }[commande.aRefaire.position]}`].filter(Boolean).join(', ')}).</p>}
       </div>
     </Modal>
   );

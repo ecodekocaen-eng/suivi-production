@@ -45,7 +45,8 @@ async function fichierImpression({ PDFLib, fichier, position, marquageW }) {
   if (pw < LARGEUR_PLEINE_MM && position !== 'centre') {
     const mw = marquageW || Math.max(pw - 10, 0);
     decal = (Math.max(ZONE.w - mw, 0) / 2) * (position === 'gauche' ? -1 : 1);
-  }
+    if (Math.abs(decal) < 3) alertes.push(`marquage de ${Math.round(mw)} mm presque aussi large que la zone : le logo ne bouge presque pas`);
+  } else if (position !== 'centre') alertes.push('logo en pleine largeur : la position choisie ne change rien');
 
   const doc = await PDFLib.PDFDocument.load(await (await fetch(gabaritUrl)).arrayBuffer());
   const gp = doc.getPage(0);

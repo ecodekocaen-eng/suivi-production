@@ -56,7 +56,7 @@ const vue = (r) => {
   let d = {};
   try { d = JSON.parse(r.donnees || '{}'); } catch { /* données illisibles */ }
   let aRefaire = null; try { aRefaire = r.aRefaire ? JSON.parse(r.aRefaire) : null; } catch { /* rien */ }
-  return { ...r, aRefaire: aRefaire && { nom: aRefaire.nom, le: aRefaire.le }, donnees: undefined, pieces: lirePieces(r).map(({ type, nom, taille, contentType }, i) => ({ i, type, nom, taille, contentType })), lignes: d.lignes || [], livraison: d.livraison, bat: d.bat, alertes: d.alertes || [], position: d.position, dossier: d.dossier };
+  return { ...r, aRefaire: aRefaire && { nom: aRefaire.nom, position: aRefaire.position, le: aRefaire.le }, donnees: undefined, pieces: lirePieces(r).map(({ type, nom, taille, contentType }, i) => ({ i, type, nom, taille, contentType })), lignes: d.lignes || [], livraison: d.livraison, bat: d.bat, alertes: d.alertes || [], position: d.position, dossier: d.dossier };
 };
 
 // Liste : commandes en cours ; ?archives=1 pour les archivées. Une commande dont la commande de
@@ -206,17 +206,30 @@ export async function lienRemplacement(req, res) {
   res.json({ pathname, url: presignedUrl, entetes: { 'x-api-version': '12', 'x-vercel-blob-store-id': storeId, 'x-vercel-blob-access': 'private', 'x-content-type': mime } });
 }
 
-// Étape 2 : le fichier est inscrit « à refaire » ; le Mac le pose dans le gabarit et refait BAT 3D + vidéo.
+// Étape 2 : le fichier (et/ou la position du logo choisie à la main) est inscrit « à refaire » ;
+// le Mac pose le fichier dans le gabarit à cette position et refait BAT 3D + vidéo.
+const POSITIONS = ['centre', 'gauche', 'droite'];
+const TEXTE_POSITION = { centre: '', gauche: 'logo calé côté gauche de la zone de marquage (choisi à la main)', droite: 'logo calé côté droit de la zone de marquage (choisi à la main)' };
 export async function remplacer(req, res) {
   const rec = await prisma.arObjetrama.findUnique({ where: { id: Number(req.params.id) } });
   if (!rec) return res.status(404).json({ error: 'Commande introuvable.' });
   if (rec.validation === 'VALIDE') return res.status(409).json({ error: 'BAT déjà validé : modifiez directement la commande de production.' });
-  const key = String(req.body?.pathname || '');
-  if (!key.startsWith(`${BLOB_PREFIX}objetrama/${rec.numero}/remplacement/`)) return res.status(400).json({ error: 'Fichier invalide.' });
-  let infos;
-  try { infos = await infosFichier(key); } catch { return res.status(404).json({ error: 'Fichier non reçu par le stockage.' }); }
+  const position = POSITIONS.includes(req.body?.position) ? req.body.position : null;
+  const key = req.body?.pathname ? String(req.body.pathname) : null;
+  if (!key && !position) return res.status(400).json({ error: 'Fichier ou position attendu.' });
+  let precedent = {}; try { precedent = JSON.parse(rec.aRefaire || '{}'); } catch { /* rien */ }
+  let fichier = {};
+  if (key) {
+    if (!key.startsWith(`${BLOB_PREFIX}objetrama/${rec.numero}/remplacement/`)) return res.status(400).json({ error: 'Fichier invalide.' });
+    let infos;
+    try { infos = await infosFichier(key); } catch { return res.status(404).json({ error: 'Fichier non reçu par le stockage.' }); }
+    fichier = { key, nom: nomPiece(req.body?.nom), taille: infos.taille };
+  } else if (precedent.key) fichier = { key: precedent.key, nom: precedent.nom, taille: precedent.taille }; // fichier pas encore relevé par le Mac
+  let d = {}; try { d = JSON.parse(rec.donnees || '{}'); } catch { /* rien */ }
+  if (position) d.position = TEXTE_POSITION[position];
   const r = await prisma.arObjetrama.update({ where: { id: rec.id }, data: {
-    aRefaire: JSON.stringify({ key, nom: nomPiece(req.body?.nom), taille: infos.taille, le: new Date().toISOString() }),
+    aRefaire: JSON.stringify({ ...fichier, ...(position ? { position } : {}), le: new Date().toISOString() }),
+    donnees: JSON.stringify(d),
     // le client avait demandé une modification : le nouveau BAT est de nouveau à valider
     ...(rec.validation === 'MODIFS' ? { validation: 'EN_ATTENTE' } : {}),
   } });
@@ -229,7 +242,7 @@ export async function aRefaire(req, res) {
   const out = [];
   for (const r of liste) {
     let a; try { a = JSON.parse(r.aRefaire); } catch { continue; }
-    out.push({ numero: r.numero, nom: a.nom, le: a.le, url: await lienLecture(a.key) });
+    out.push({ numero: r.numero, nom: a.nom || null, le: a.le, position: a.position || null, url: a.key ? await lienLecture(a.key) : null });
   }
   res.json({ commandes: out });
 }
