@@ -6,6 +6,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import logoMySubli from '../assets/mysubli-logo.png';
+import faviconMySubli from '../assets/mysubli-favicon.png';
+
+const FAVICON_VIDE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 const eur = (n) => (Number(n) || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const date = (s) => (s ? new Date(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
@@ -101,8 +104,12 @@ export default function ValidationObjetrama({ apiBase = '/api/public/validation'
   useEffect(() => {
     document.title = apiBase.includes('apercu') ? 'Aperçu de BAT' : 'Validation de BAT · MY SUBLI';
     const m = document.createElement('meta'); m.name = 'robots'; m.content = 'noindex'; document.head.appendChild(m);
+    // Onglet : icône MY SUBLI (jamais celle d'ECO'DEKO) ; aucune icône sur l'aperçu neutre.
+    const icones = [...document.querySelectorAll("link[rel~='icon'], link[rel='apple-touch-icon']")].map((l) => [l, l.getAttribute('href')]);
+    const icone = apiBase.includes('apercu') ? FAVICON_VIDE : faviconMySubli;
+    icones.forEach(([l]) => l.setAttribute('href', icone));
     appel(apiBase, jeton).then((x) => { setD(x); setOnglet((['video', 'bat3d', 'impression'].find((t) => x.pieces.some((p) => p.type === t)))); }).catch((e) => setErreur(e.message));
-    return () => m.remove();
+    return () => { m.remove(); icones.forEach(([l, h]) => l.setAttribute('href', h)); };
   }, [jeton, apiBase]);
 
   const decider = async (decision) => {
