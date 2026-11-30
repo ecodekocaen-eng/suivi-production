@@ -21,6 +21,12 @@ export const PL_OBJETRAMA = {
 };
 
 // Grille de port (cartons de 36) : 19 € puis +10 € par carton, plafond 119 € (dès 361), franco dès 1008.
+// BAT clients (MY SUBLI) : 29 € le premier carton de 36, 10 € par carton en plus, 119 € maximum.
+export function fraisDePortBat(mugs) {
+  if (!mugs) return 0;
+  return Math.min(29 + 10 * (Math.ceil(mugs / 36) - 1), 119);
+}
+
 export function fraisDePort(mugs) {
   if (!mugs) return 0;
   if (mugs >= 1008) return 0;

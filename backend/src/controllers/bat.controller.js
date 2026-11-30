@@ -13,7 +13,7 @@ import { dossierFichiers, recordFichierDirect } from '../services/fichiers.servi
 import { addLog } from '../services/log.service.js';
 import { LOG_ACTIONS } from '../constants.js';
 import { pl, plTous, pennylaneConfigure } from '../services/pennylane/client.js';
-import { PL_OBJETRAMA, fraisDePort } from '../services/pennylane/arObjetrama.js';
+import { PL_OBJETRAMA, fraisDePortBat } from '../services/pennylane/arObjetrama.js';
 import { createCommande, getCommande } from '../services/commandes.service.js';
 import { enregistrerLivraison } from '../services/expeditions.service.js';
 import { buildData } from './commandes.controller.js';
@@ -317,7 +317,7 @@ function construire(bat, { port = true } = {}) {
     description: descMug(g.v, vs.length > 1 ? (bat.nominatif ? `${g.noms.length} prénoms / visuels` : g.noms.length && g.noms.length <= 6 ? `Visuels : ${g.noms.join(', ')}` : `${g.noms.length} visuels`) : null) }));
   if (bat.nominatif) lignes.push({ product_id: PL_OBJETRAMA.produitPerso, quantity: q, raw_currency_unit_price: String(PRIX_NOMINATIF), unit: 'piece', vat_rate: PL_OBJETRAMA.tva });
   if (port) {
-    const fp = fraisDePort(q);
+    const fp = fraisDePortBat(q);
     lignes.unshift({ product_id: PL_OBJETRAMA.produitPort, quantity: 1, raw_currency_unit_price: String(fp), unit: 'piece', vat_rate: PL_OBJETRAMA.tva, ...(fp === 0 ? { label: 'Franco de port' } : {}) });
   }
   const j = new Date(); const fin = new Date(j.getTime() + 30 * 86400000);
