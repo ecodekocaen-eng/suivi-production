@@ -8,6 +8,7 @@ import { requireAgentObjetrama } from '../middleware/agent.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as c from '../controllers/objetrama.controller.js';
 import { creerLien } from '../controllers/validationObjetrama.controller.js';
+import { nettoyerGabarit } from '../controllers/gabarit.controller.js';
 
 export const agentObjetramaRoutes = Router();
 agentObjetramaRoutes.use(requireAgentObjetrama);
@@ -21,6 +22,7 @@ const router = Router();
 router.use(requireAuth, requireAdmin);
 router.get('/', asyncHandler(c.lister));
 router.post('/archiver', asyncHandler(c.archiver));
+router.post('/maintenance/gabarit', asyncHandler(nettoyerGabarit));
 router.get('/:id/apercu', asyncHandler(c.apercu));
 router.post('/:id/ar', asyncHandler(c.creer));
 router.get('/:id/pieces/:i', asyncHandler(c.voirPiece));
