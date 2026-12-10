@@ -49,11 +49,11 @@ export default function DocumentsList({ commandeId, fichiers, onChange }) {
           <li key={f.id} className="doc-row">
             <span className={`doc-icon ${cls}`}><Icone /></span>
             <span className="doc-text">
-              <a className="doc-name" href={`${base}/${f.id}/view`} target="_blank" rel="noopener noreferrer" title={f.nom}>{f.nom}</a>
+              <a className="doc-name" href={`${base}/${f.id}/view?v=${f.taille}`} target="_blank" rel="noopener noreferrer" title={f.nom}>{f.nom}</a>
               <span className="doc-meta">{fmtSize(f.taille)} · ajouté le {fmtDate(f.createdAt)}</span>
             </span>
             <span className="doc-actions">
-              <a className="btn btn-ghost btn-icon btn-sm" href={`${base}/${f.id}/download`} title="Télécharger" aria-label={`Télécharger ${f.nom}`}><Download /></a>
+              <a className="btn btn-ghost btn-icon btn-sm" href={`${base}/${f.id}/download?v=${f.taille}`} title="Télécharger" aria-label={`Télécharger ${f.nom}`}><Download /></a>
               <button type="button" className="btn btn-danger-ghost btn-icon btn-sm" onClick={() => supprimer(f)}
                       title="Supprimer" aria-label={`Supprimer ${f.nom}`}><Trash /></button>
             </span>

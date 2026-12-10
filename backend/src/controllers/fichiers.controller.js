@@ -184,7 +184,7 @@ export async function enregistrerDirect(req, res) {
 
 // Le contenu d'un fichier est immuable (clé de stockage unique, jamais
 // remplacé) : on autorise un cache navigateur long et un 304 sans relire le Blob.
-const etiquette = (fichier) => `"${fichier.nomStockage || fichier.chemin}"`;
+const etiquette = (fichier) => `"${fichier.nomStockage || fichier.chemin}-${fichier.taille}"`; // la taille change si le fichier est réécrit
 function cacheFichier(res, fichier) {
   res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
   res.setHeader('ETag', etiquette(fichier));

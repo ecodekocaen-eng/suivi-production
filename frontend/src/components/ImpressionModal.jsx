@@ -241,7 +241,7 @@ export default function ImpressionModal({ commandes, apercus, onClose, onSent })
                   return (
                     <div className={`imp-fichier${c.coche ? ' is-checked' : ''}`} key={f.id}>
                       <input type="checkbox" id={idCase} checked={c.coche} onChange={(e) => cocher(f.id, e.target.checked)} />
-                      <a className="imp-apercu" href={`/api/commandes/${commande.id}/fichiers/${f.id}/view`}
+                      <a className="imp-apercu" href={`/api/commandes/${commande.id}/fichiers/${f.id}/view?v=${f.taille}`}
                          target="_blank" rel="noopener noreferrer" title={`Ouvrir ${f.nom}`}>
                         <ApercuVisuel commandeId={commande.id} fichier={f} apercu={apercus?.[f.id]} />
                       </a>

@@ -50,9 +50,9 @@ export function LigneProduction({ ligne, commandeId, apercus, grande, avecEtat, 
       <div className="ligne-actions" onClick={(e) => e.stopPropagation()}>
         {fichiers.length === 1 && (
           <>
-            <a className="btn btn-ghost btn-icon btn-sm" href={`${base}/${premier.id}/view`} target="_blank" rel="noopener noreferrer"
+            <a className="btn btn-ghost btn-icon btn-sm" href={`${base}/${premier.id}/view?v=${premier.taille}`} target="_blank" rel="noopener noreferrer"
                title="Ouvrir" aria-label={`Ouvrir ${premier.nom}`}><ExternalLink /></a>
-            <a className="btn btn-ghost btn-icon btn-sm" href={`${base}/${premier.id}/download`}
+            <a className="btn btn-ghost btn-icon btn-sm" href={`${base}/${premier.id}/download?v=${premier.taille}`}
                title="Télécharger" aria-label={`Télécharger ${premier.nom}`}><Download /></a>
           </>
         )}

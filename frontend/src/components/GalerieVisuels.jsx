@@ -60,7 +60,7 @@ export default function GalerieVisuels({ commandeId, ligneId = null, fichiers, a
              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; remplacer(f); }} />
       {fichiers.map((f) => (
         <figure className="visuel" key={f.id}>
-          <a href={`${base}/${f.id}/view`} target="_blank" rel="noopener noreferrer" title={`Ouvrir ${f.nom}`}>
+          <a href={`${base}/${f.id}/view?v=${f.taille}`} target="_blank" rel="noopener noreferrer" title={`Ouvrir ${f.nom}`}>
             <ApercuVisuel commandeId={commandeId} fichier={f} apercu={apercus?.[f.id]} />
           </a>
           <figcaption>
@@ -68,8 +68,8 @@ export default function GalerieVisuels({ commandeId, ligneId = null, fichiers, a
             <span className="visuel-meta">{fmtSize(f.taille)} · {fmtDate(f.createdAt)}</span>
           </figcaption>
           <div className="visuel-boutons">
-            <a className="btn btn-secondary btn-sm" href={`${base}/${f.id}/view`} target="_blank" rel="noopener noreferrer"><ExternalLink />Ouvrir</a>
-            <a className="btn btn-secondary btn-sm" href={`${base}/${f.id}/download`}><Download />Télécharger</a>
+            <a className="btn btn-secondary btn-sm" href={`${base}/${f.id}/view?v=${f.taille}`} target="_blank" rel="noopener noreferrer"><ExternalLink />Ouvrir</a>
+            <a className="btn btn-secondary btn-sm" href={`${base}/${f.id}/download?v=${f.taille}`}><Download />Télécharger</a>
             {remplacable && (
               <button type="button" className="btn btn-secondary btn-sm" disabled={remplacement}
                       onClick={() => { setARemplacer(f); selecteur.current?.click(); }}>

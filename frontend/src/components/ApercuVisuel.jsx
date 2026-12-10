@@ -29,7 +29,7 @@ function rendrePdf(adresse, fichier) {
 }
 
 export default function ApercuVisuel({ commandeId, fichier, apercu }) {
-  const adresse = `/api/commandes/${commandeId}/fichiers/${fichier.id}/view`;
+  const adresse = `/api/commandes/${commandeId}/fichiers/${fichier.id}/view?v=${fichier.taille}`;
   const direct = (fichier.type || '').startsWith('image/') ? adresse : apercu;
   const [rendu, setRendu] = useState(null);
   const [illisible, setIllisible] = useState(false);
